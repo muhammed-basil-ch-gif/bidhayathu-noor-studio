@@ -86,7 +86,11 @@ export function buildMetaAdsPlan(params: {
   maxItems?: number;
 }): {
   actorId: string;
-  input: { urls: { url: string }[]; count: number };
+  input: {
+    startUrls: { url: string }[];
+    resultsLimit: number;
+    activeStatus: "active";
+  };
   location: string;
   keyword: string;
   maxItems: number;
@@ -107,7 +111,7 @@ export function buildMetaAdsPlan(params: {
 
   const primaryKeyword = keywords[0] || brand.defaultAdsKeyword;
   const buildAdLibraryUrl = (q: string) =>
-    "https://www.facebook.com/ads/library/?active_status=all&ad_type=all&country=IN&is_targeted_country=false&media_type=all&q=" +
+    "https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=IN&is_targeted_country=false&media_type=all&q=" +
     encodeURIComponent(q) +
     "&search_type=keyword_unordered";
 
@@ -123,13 +127,16 @@ export function buildMetaAdsPlan(params: {
   // Broad regional backup URL so small-town searches never return empty
   urlSet.add(buildAdLibraryUrl(`${primaryKeyword} ${brand.defaultAdsRegion}`));
 
-  const urls = Array.from(urlSet).map((url) => ({ url }));
+  const startUrls = Array.from(urlSet)
+    .slice(0, 4)
+    .map((url) => ({ url }));
 
   return {
     actorId: brand.apifyActors.metaAds,
     input: {
-      urls,
-      count: Math.min(20, Math.max(8, maxItems * 3)),
+      startUrls,
+      resultsLimit: Math.min(20, Math.max(8, maxItems * 3)),
+      activeStatus: "active",
     },
     location: rawLocation,
     keyword: rawKeyword,
