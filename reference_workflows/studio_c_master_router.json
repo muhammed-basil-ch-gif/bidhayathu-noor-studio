@@ -1,0 +1,1889 @@
+{
+  "name": "[Studio-C] Bidhayathu Noor - Voice, Telegram & Sunday Auto Router",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 20 * * 0"
+            }
+          ]
+        }
+      },
+      "id": "185c14e0-f3e6-4026-bd40-027c6de721d0",
+      "name": "Sunday 8 PM IST Auto-Update",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        1696,
+        1584
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM",
+          "mode": "list",
+          "cachedResultName": "Bidhayathu Noor AI Studio",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1001,
+          "mode": "list",
+          "cachedResultName": "Studio_Config",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit#gid=1001"
+        },
+        "options": {}
+      },
+      "id": "cf8f79be-8dc3-4105-acb9-0683faef5e02",
+      "name": "Read Studio_Config (Sunday)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1920,
+        1584
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "fNAyQLXtcAbs1zcG",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const EMPTY_SENTINELS = new Set([\"\", \"none\", \"any\", \"all\", \"all_brand_ai\", \"all_viral_posters\"]);\nconst AUTO_LOC_SENTINELS = new Set([\"\", \"auto\", \"any\", \"global\", \"worldwide\", \"none\"]);\nconst rows = $input.all().map(i => i.json || {});\nconst active = rows\n  .filter(r => String(r.Active || \"\").trim().toUpperCase() === \"YES\" && String(r.Type || \"\").trim() !== \"\")\n  .map(r => {\n    const type = String(r.Type || \"\").trim().toUpperCase();\n    const rawLoc = String(r.Locations ?? \"\").trim();\n    const locations = type === \"ADS\"\n      ? (AUTO_LOC_SENTINELS.has(rawLoc.toLowerCase()) ? \"Malappuram\" : rawLoc)\n      : (AUTO_LOC_SENTINELS.has(rawLoc.toLowerCase()) ? \"AUTO\" : rawLoc);\n    const rawKeywords = r.Keywords == null ? \"\" : String(r.Keywords).trim();\n    const cleanedKw = EMPTY_SENTINELS.has(rawKeywords.toLowerCase()) ? \"\" : rawKeywords;\n    let keywords = cleanedKw;\n    if (type === \"AI_VIDEO\") {\n      keywords = \"\";\n    } else if (type === \"ADS\") {\n      keywords = cleanedKw || \"return gift\";\n    }\n    const n = Number(r.Max_Items);\n    const maxItems = Number.isFinite(n) ? Math.min(5, Math.max(1, Math.round(n))) : 3;\n    return { Type: type, Locations: locations, Keywords: keywords, Max_Items: maxItems };\n  });\n\nif (active.length === 0) {\n  return [];\n}\n\nreturn active.map(row => ({ json: row }));"
+      },
+      "id": "5d5c0494-5968-4ec6-b36f-68317d7115d1",
+      "name": "Filter Active Config Rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2144,
+        1584
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = $input.all().map(i => i.json || {});\nconst today = new Date().toISOString().slice(0, 10);\n\nconst lines = [\n  \"BIDHAYATHU NOOR - SUNDAY 8 PM WEEKLY DIGEST (\" + today + \")\",\n  \"========================================\"\n];\n\nlet totalNew = 0;\n\nresults.forEach((res, idx) => {\n  if (res.error || res.status === \"error\") {\n    lines.push((idx + 1) + \". [ERROR] \" + String(res.error?.message || res.error || \"Sub-workflow error\"));\n    lines.push(\"\");\n    return;\n  }\n\n  const count = Number(res.newCount || 0);\n  totalNew += count;\n\n  if (res.room === \"ads\") {\n    lines.push((idx + 1) + \". [ADS] \" + (res.query || \"\") + \" -> New Ads: \" + count);\n    const ads = Array.isArray(res.ads) ? res.ads.slice(0, 3) : [];\n    ads.forEach(a => {\n      lines.push(\"   - \" + (a.Page_Name || \"Page\") + \" [\" + (a.Tag || \"SEEN\") + \"] | \" + (a.Ad_Library_Link || \"\"));\n    });\n    if (res.shortStrategy) {\n      lines.push(\"   Strategy: \" + String(res.shortStrategy).trim());\n    }\n    lines.push(\"\");\n  } else {\n    const mode = res.mode || \"CONTENT\";\n    lines.push((idx + 1) + \". [\" + mode + \"] \" + (res.query || \"\") + \" -> New Items: \" + count);\n    const items = Array.isArray(res.items) ? res.items.slice(0, 3) : [];\n    items.forEach(it => {\n      lines.push(\"   - \" + (it.Creator_Handle || \"@creator\") + \" | \" + (it.Instagram_URL || \"\"));\n    });\n    if (res.shortStrategy) {\n      lines.push(\"   Strategy: \" + String(res.shortStrategy).trim());\n    }\n    lines.push(\"\");\n  }\n});\n\nlines.push(\"Total New Discoveries This Week: \" + totalNew);\n\nreturn [{\n  json: {\n    chatId: \"6044032097\",\n    replyText: lines.join(\"\\n\")\n  }\n}];"
+      },
+      "id": "72086098-3d9d-4edd-8436-6af1e6627241",
+      "name": "Format Sunday Weekly Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2592,
+        1344
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const MAX_LEN = 3500;\nconst input = $input.first()?.json || {};\nconst chatId = String(input.chatId || \"6044032097\");\nconst fullText = String(input.replyText || \"Done.\").trim();\n\nif (fullText.length <= MAX_LEN) {\n  return [{ json: { chatId, text: fullText } }];\n}\n\nconst chunks = [];\nlet remaining = fullText;\nwhile (remaining.length > MAX_LEN) {\n  let splitIdx = remaining.lastIndexOf(\"\\n\", MAX_LEN);\n  if (splitIdx < 500) splitIdx = MAX_LEN;\n  chunks.push(remaining.slice(0, splitIdx).trim());\n  remaining = remaining.slice(splitIdx).trim();\n}\nif (remaining) chunks.push(remaining);\n\nreturn chunks.map((text, idx) => ({\n  json: {\n    chatId,\n    text: chunks.length > 1 ? \"(\" + (idx + 1) + \"/\" + chunks.length + \")\\n\" + text : text\n  }\n}));"
+      },
+      "id": "c6888512-593f-4ed1-af39-f1affe2c2a66",
+      "name": "Chunk Messages (3500-char safe)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2816,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v21.0/YOUR_PHONE_NUMBER_ID/messages",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ messaging_product: \"whatsapp\", to: \"YOUR_WHATSAPP_NUMBER\", type: \"text\", text: { preview_url: false, body: $json.text } }) }}",
+        "options": {}
+      },
+      "id": "016eadf6-5b08-4a96-9451-fabe508ed929",
+      "name": "Optional WhatsApp Cloud API (Disabled)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3040,
+        1296
+      ],
+      "disabled": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ String($json.text).replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\") }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "308f614b-a915-4ddc-b059-cd22fb6b60b0",
+      "name": "Send Telegram Reply",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.3,
+      "position": [
+        2240,
+        224
+      ],
+      "webhookId": "c9074985-1d28-4906-b6df-7b96095e7654",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "id": "3V2XNp295cu1jKdJ",
+          "name": "Telegram account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.Type }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "ADS"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b9c53f95-677e-4111-85d1-1e088fcc92d3",
+      "name": "Is ADS Config Row?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2592,
+        1584
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "LaIuOZKypGXeS9N4",
+          "cachedResultName": "[Studio-A] Bidhayathu Noor - Local Meta Ads Spy"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "location": "={{ $json.Locations }}",
+            "keyword": "={{ $json.Keywords }}",
+            "maxAds": "={{ $json.Max_Items }}",
+            "source": "sunday_auto"
+          },
+          "schema": [
+            {
+              "id": "location",
+              "displayName": "location",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "keyword",
+              "displayName": "keyword",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "maxAds",
+              "displayName": "maxAds",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "5bff3e80-5a74-4233-8d4f-8a0775906177",
+      "name": "Run Studio-A (Sunday)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        2816,
+        1488
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "amount": 2
+      },
+      "id": "5559827a-d38f-4655-914a-79b675412678",
+      "name": "Wait 2s (Rate Limit)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.3,
+      "position": [
+        3040,
+        1680
+      ],
+      "webhookId": "8340fbd3-be7d-48f3-b19b-4965fbe24b6d"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "5a96cd05-7b70-4f4b-b591-18288d6ee4a8",
+      "name": "Loop Active Config Rows",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        2368,
+        1584
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "cachedResultName": "[Studio-B] Bidhayathu Noor - IG Viral Content Engine",
+          "mode": "id",
+          "value": "RmLpCVy9xQpzENCQ"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "mode",
+              "id": "mode",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "keyword",
+              "id": "keyword",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "location",
+              "id": "location",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "targetProfile",
+              "id": "targetProfile",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "maxItems",
+              "id": "maxItems",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "source",
+              "id": "source",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "keyword": "={{ $json.Keywords }}",
+            "location": "={{ $json.Locations || \"AUTO\" }}",
+            "maxItems": "={{ $json.Max_Items }}",
+            "mode": "={{ $json.Type }}",
+            "source": "sunday_auto",
+            "targetProfile": ""
+          }
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "bd72ae62-b4d8-40be-9bfc-1550ed538477",
+      "name": "Run Studio-B (Sunday)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        2816,
+        1680
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "b9b0a747-389f-4914-a038-e430d36c16dc",
+      "name": "BN Studio Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "4bb31c12-4246-4bf2-899b-36deee9f4d4c",
+      "credentials": {
+        "telegramApi": {
+          "id": "3V2XNp295cu1jKdJ",
+          "name": "Telegram account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const ALLOWED_CHAT_IDS = [\"6044032097\"];\n\nconst item = $input.first()?.json || {};\nconst msg = item.message || {};\nconst chatId = String(msg.chat?.id ?? \"\").trim();\nconst firstName = String(msg.from?.first_name || \"Boss\").trim();\nconst rawText = String(msg.text || msg.caption || \"\").trim();\nconst originalText = rawText;\nconst voice = msg.voice || null;\nconst hasVoice = Boolean(voice && voice.file_id);\nconst voiceFileId = hasVoice ? String(voice.file_id) : \"\";\n\nif (!chatId || !ALLOWED_CHAT_IDS.includes(chatId)) {\n  return [{\n    json: {\n      authorized: false,\n      chatId: chatId || \"6044032097\",\n      inputType: \"UNAUTHORIZED\",\n      originalText,\n      replyText: \"⛔ Unauthorized. Private to Bidhayathu Noor.\"\n    }\n  }];\n}\n\nlet inputType = \"text\";\nif (hasVoice) {\n  inputType = \"VOICE\";\n} else if (rawText.startsWith(\"/\")) {\n  const cmd = rawText.split(/\\s+/)[0].toLowerCase().replace(/@[a-z0-9_]+$/i, \"\");\n  if (cmd === \"/help\" || cmd === \"/start\") {\n    inputType = \"HELP\";\n  } else if (cmd === \"/status\") {\n    inputType = \"STATUS\";\n  } else if (cmd === \"/latest_ads\") {\n    inputType = \"LATEST_ADS\";\n  } else if (cmd === \"/latest_content\") {\n    inputType = \"LATEST_CONTENT\";\n  } else if (cmd === \"/config\") {\n    inputType = \"CONFIG\";\n  } else {\n    inputType = \"text\";\n  }\n} else if (!rawText) {\n  inputType = \"HELP\";\n} else {\n  // All non-slash natural text messages (English, Manglish, Malayalam Unicode) route to Gemini Text Intent Router\n  inputType = \"text\";\n}\n\nreturn [{\n  json: {\n    authorized: true,\n    chatId,\n    firstName,\n    rawText,\n    originalText,\n    hasVoice,\n    voiceFileId,\n    inputType\n  }\n}];"
+      },
+      "id": "5811dd0a-9bd3-4aa8-846b-4f4a01425dc5",
+      "name": "Auth Gate & Input Detector",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.inputType }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "UNAUTHORIZED"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "UNAUTHORIZED"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.inputType }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "HELP"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "HELP"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.inputType }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "STATUS"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "STATUS"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.inputType }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "LATEST_ADS"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "LATEST_ADS"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.inputType }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "LATEST_CONTENT"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "LATEST_CONTENT"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.inputType }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "CONFIG"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "CONFIG"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.inputType }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "VOICE"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "VOICE"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "NL_TEXT"
+        }
+      },
+      "id": "8f37139a-06f9-414f-a63e-e3f374948f16",
+      "name": "Route Telegram Input",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        448,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const auth = $(\"Auth Gate & Input Detector\").first()?.json || {};\nconst chatId = auth.chatId || \"6044032097\";\n\nconst lines = [\n  \"BIDHAYATHU NOOR AI STUDIO - COMMAND MENU\",\n  \"----------------------------------------\",\n  \"Send a Voice Note or Natural Message in Malayalam, Manglish, or English:\",\n  \"\",\n  \"1) Local Meta Ads Spy (Studio-A):\",\n  \"- Malappuram return gift ads undo?\",\n  \"- Kottakkal nikah dry fruit ads 5 ennam kanikku\",\n  \"- Check Meta ads for wedding return gifts in Calicut\",\n  \"\",\n  \"2) IG Viral Reels / AI Videos / Posters (Studio-B):\",\n  \"- Normal Reels: include a keyword (e.g. \\\"return gift viral reels 3\\\")\",\n  \"- Viral AI Videos: no keyword needed (fetches any viral brand AI videos)\",\n  \"- Viral Posters: keyword optional (include only if you want a specific topic)\",\n  \"\",\n  \"Instant Zero-Cost Shortcuts:\",\n  \"/status - Live KPI counts & studio summary\",\n  \"/latest_ads - Latest 5 ads + short strategy\",\n  \"/latest_content - Latest 5 IG links + short strategy\",\n  \"/config - Active Sunday 8 PM auto-update rules\",\n  \"/help - Show this menu\"\n];\n\nreturn [{\n  json: {\n    chatId,\n    replyText: lines.join(\"\\n\")\n  }\n}];"
+      },
+      "id": "6101991e-bf99-477e-8c54-bf8ce8904d4a",
+      "name": "Build Help Menu",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1696,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM",
+          "mode": "list",
+          "cachedResultName": "Bidhayathu Noor AI Studio",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1002,
+          "mode": "list",
+          "cachedResultName": "Studio_Ads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit#gid=1002"
+        },
+        "options": {}
+      },
+      "id": "f2c8acae-0198-4c33-b84b-20fe8fda6804",
+      "name": "Read Studio_Ads (Status)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1696,
+        192
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "fNAyQLXtcAbs1zcG",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM",
+          "mode": "list",
+          "cachedResultName": "Bidhayathu Noor AI Studio",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1003,
+          "mode": "list",
+          "cachedResultName": "Studio_Content",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit#gid=1003"
+        },
+        "options": {}
+      },
+      "id": "bd1dccc4-cc5b-4aeb-8244-0f624064da26",
+      "name": "Read Studio_Content (Status)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1920,
+        192
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "fNAyQLXtcAbs1zcG",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM",
+          "mode": "list",
+          "cachedResultName": "Bidhayathu Noor AI Studio",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1004,
+          "mode": "list",
+          "cachedResultName": "Studio_Strategy",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit#gid=1004"
+        },
+        "options": {}
+      },
+      "id": "ef527ffd-4870-4a88-8979-e223d8dc55c1",
+      "name": "Read Studio_Strategy (Status)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2144,
+        192
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "fNAyQLXtcAbs1zcG",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM",
+          "mode": "list",
+          "cachedResultName": "Bidhayathu Noor AI Studio",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1001,
+          "mode": "list",
+          "cachedResultName": "Studio_Config",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit#gid=1001"
+        },
+        "options": {}
+      },
+      "id": "e3fa3f02-be8a-4dff-aa9a-616cccadab52",
+      "name": "Read Studio_Config (Status)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2368,
+        192
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "fNAyQLXtcAbs1zcG",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const auth = $(\"Auth Gate & Input Detector\").first()?.json || {};\nconst chatId = auth.chatId || \"6044032097\";\n\nconst ads = $(\"Read Studio_Ads (Status)\").all().map(i => i.json || {}).filter(r => r.Ad_ID);\nconst content = $(\"Read Studio_Content (Status)\").all().map(i => i.json || {}).filter(r => r.Instagram_URL);\nconst strategies = $(\"Read Studio_Strategy (Status)\").all().map(i => i.json || {}).filter(r => r.Short_Strategy);\nconst configs = $(\"Read Studio_Config (Status)\").all().map(i => i.json || {}).filter(r => r.Type);\n\nconst newAds = ads.filter(r => String(r.Tag || \"\").toUpperCase() === \"NEW AD\").length;\nconst activeConfigs = configs.filter(r => String(r.Active || \"\").toUpperCase() === \"YES\").length;\nconst latestStrat = strategies.length ? strategies[strategies.length - 1] : null;\n\nconst lines = [\n  \"BIDHAYATHU NOOR AI STUDIO - STATUS\",\n  \"----------------------------------------\",\n  \"Total Tracked Meta Ads: \" + ads.length + \" (NEW AD tagged: \" + newAds + \")\",\n  \"Total Viral IG Content: \" + content.length,\n  \"Saved Strategies: \" + strategies.length,\n  \"Active Sunday Auto Rules: \" + activeConfigs + \" / \" + configs.length,\n  \"\"\n];\n\nif (latestStrat) {\n  lines.push(\"Latest Strategy (\" + (latestStrat.Type || \"N/A\") + \" | \" + (latestStrat.Date || \"\") + \"):\");\n  lines.push(\"Query: \" + (latestStrat.Query || \"N/A\"));\n  lines.push(String(latestStrat.Short_Strategy || \"\").trim());\n} else {\n  lines.push(\"No strategy rows saved yet.\");\n}\n\nreturn [{ json: { chatId, replyText: lines.join(\"\\n\") } }];"
+      },
+      "id": "a487ac2f-b4b6-407a-b192-9e4045a79eb8",
+      "name": "Format Status Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2592,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM",
+          "mode": "list",
+          "cachedResultName": "Bidhayathu Noor AI Studio",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1002,
+          "mode": "list",
+          "cachedResultName": "Studio_Ads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit#gid=1002"
+        },
+        "options": {}
+      },
+      "id": "5b592adb-d4c3-462a-b946-bb96d03d9d90",
+      "name": "Read Studio_Ads (Latest)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2144,
+        384
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "fNAyQLXtcAbs1zcG",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM",
+          "mode": "list",
+          "cachedResultName": "Bidhayathu Noor AI Studio",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1004,
+          "mode": "list",
+          "cachedResultName": "Studio_Strategy",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit#gid=1004"
+        },
+        "options": {}
+      },
+      "id": "90f70f14-f5c4-4b1e-91e5-f216b7946844",
+      "name": "Read Studio_Strategy (Latest Ads)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2368,
+        384
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "fNAyQLXtcAbs1zcG",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const auth = $(\"Auth Gate & Input Detector\").first()?.json || {};\nconst chatId = auth.chatId || \"6044032097\";\n\nconst ads = $(\"Read Studio_Ads (Latest)\").all().map(i => i.json || {}).filter(r => r.Ad_ID);\nconst latest5 = ads.slice(-5).reverse();\nconst strategies = $(\"Read Studio_Strategy (Latest Ads)\").all().map(i => i.json || {}).filter(r => String(r.Type || \"\").toUpperCase() === \"ADS\");\nconst latestStrat = strategies.length ? strategies[strategies.length - 1] : null;\n\nconst lines = [\"LATEST 5 META ADS (STUDIO-A)\", \"----------------------------------------\"];\nif (latest5.length === 0) {\n  lines.push(\"No ads saved in Studio_Ads yet.\");\n} else {\n  latest5.forEach((a, idx) => {\n    lines.push((idx + 1) + \". \" + (a.Page_Name || \"Unknown Page\") + \" [\" + (a.Tag || \"SEEN\") + \"]\");\n    if (a.Instagram_Handle || a.Page_Or_IG_Link) {\n      lines.push(\"   IG/Page: \" + [a.Instagram_Handle, a.Page_Or_IG_Link].filter(Boolean).join(\" | \"));\n    }\n    if (a.Ad_Library_Link) lines.push(\"   Ad Library: \" + a.Ad_Library_Link);\n    if (a.Creative_URL) lines.push(\"   Creative: \" + a.Creative_URL);\n    lines.push(\"   Days Active: \" + (a.Days_Active ?? 0) + \" | Funnel: \" + (a.Funnel || \"Unknown\") + \" | Local: \" + (a.Local_Match || \"Broad\"));\n    lines.push(\"\");\n  });\n}\n\nif (latestStrat && latestStrat.Short_Strategy) {\n  lines.push(\"SHORT STRATEGY (\" + (latestStrat.Date || \"\") + \"):\");\n  lines.push(String(latestStrat.Short_Strategy).trim());\n}\n\nreturn [{ json: { chatId, replyText: lines.join(\"\\n\") } }];"
+      },
+      "id": "972c73e8-9399-4472-bdeb-194cd0531650",
+      "name": "Format Latest Ads Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2592,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM",
+          "mode": "list",
+          "cachedResultName": "Bidhayathu Noor AI Studio",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1003,
+          "mode": "list",
+          "cachedResultName": "Studio_Content",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit#gid=1003"
+        },
+        "options": {}
+      },
+      "id": "c6a8d7ba-a6e5-4fe9-9421-7050f69661e1",
+      "name": "Read Studio_Content (Latest)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2144,
+        576
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "fNAyQLXtcAbs1zcG",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM",
+          "mode": "list",
+          "cachedResultName": "Bidhayathu Noor AI Studio",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1004,
+          "mode": "list",
+          "cachedResultName": "Studio_Strategy",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit#gid=1004"
+        },
+        "options": {}
+      },
+      "id": "74b1a0eb-9f83-4964-ba3e-c6ec759d08b7",
+      "name": "Read Studio_Strategy (Latest Content)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2368,
+        576
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "fNAyQLXtcAbs1zcG",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const auth = $(\"Auth Gate & Input Detector\").first()?.json || {};\nconst chatId = auth.chatId || \"6044032097\";\n\nconst rows = $(\"Read Studio_Content (Latest)\").all().map(i => i.json || {}).filter(r => r.Instagram_URL);\nconst latest5 = rows.slice(-5).reverse();\nconst strategies = $(\"Read Studio_Strategy (Latest Content)\").all().map(i => i.json || {}).filter(r => [\"REEL\", \"AI_VIDEO\", \"POSTER\"].includes(String(r.Type || \"\").toUpperCase()));\nconst latestStrat = strategies.length ? strategies[strategies.length - 1] : null;\n\nconst lines = [\"LATEST 5 VIRAL IG CONTENT (STUDIO-B)\", \"----------------------------------------\"];\nif (latest5.length === 0) {\n  lines.push(\"No content saved in Studio_Content yet.\");\n} else {\n  latest5.forEach((c, idx) => {\n    lines.push((idx + 1) + \". [\" + (c.Mode || \"REEL\") + \"] \" + (c.Creator_Handle || \"@unknown\"));\n    lines.push(\"   Link: \" + c.Instagram_URL);\n    lines.push(\"   Views: \" + (c.Views ?? 0) + \" | Likes: \" + (c.Likes ?? 0) + \" | ER%: \" + (c.ER_Percent ?? 0) + \"%\");\n    if (c.Short_Hook_Note) lines.push(\"   Hook: \" + c.Short_Hook_Note);\n    lines.push(\"\");\n  });\n}\n\nif (latestStrat && latestStrat.Short_Strategy) {\n  lines.push(\"SHORT STRATEGY (\" + (latestStrat.Type || \"CONTENT\") + \" | \" + (latestStrat.Date || \"\") + \"):\");\n  lines.push(String(latestStrat.Short_Strategy).trim());\n}\n\nreturn [{ json: { chatId, replyText: lines.join(\"\\n\") } }];"
+      },
+      "id": "961e6e76-5633-4479-9b4d-43b174bdeae7",
+      "name": "Format Latest Content Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2592,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM",
+          "mode": "list",
+          "cachedResultName": "Bidhayathu Noor AI Studio",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1001,
+          "mode": "list",
+          "cachedResultName": "Studio_Config",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit#gid=1001"
+        },
+        "options": {}
+      },
+      "id": "c4c6fbaa-fd33-45c3-bf18-9b4c46fb1389",
+      "name": "Read Studio_Config (List)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2368,
+        768
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "fNAyQLXtcAbs1zcG",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const auth = $(\"Auth Gate & Input Detector\").first()?.json || {};\nconst chatId = auth.chatId || \"6044032097\";\n\nconst rows = $(\"Read Studio_Config (List)\").all().map(i => i.json || {}).filter(r => r.Type);\nconst lines = [\"STUDIO CONFIG (SUNDAY 8 PM IST AUTO-UPDATE)\", \"----------------------------------------\"];\nif (rows.length === 0) {\n  lines.push(\"No rows found in Studio_Config.\");\n} else {\n  rows.forEach((r, idx) => {\n    const type = String(r.Type || \"\").trim().toUpperCase();\n    const kwDisplay = String(r.Keywords || \"\").trim() || (type === \"ADS\" ? \"return gift\" : \"(Watchlist Auto)\");\n    lines.push((idx + 1) + \". [\" + type + \"] Active: \" + (r.Active || \"NO\"));\n    lines.push(\"   Locations: \" + (r.Locations || \"Kerala\"));\n    lines.push(\"   Keywords: \" + kwDisplay);\n    lines.push(\"   Max Items: \" + (r.Max_Items || 3));\n    lines.push(\"\");\n  });\n}\n\nreturn [{ json: { chatId, replyText: lines.join(\"\\n\") } }];"
+      },
+      "id": "569ceb3e-fbae-432d-967d-84909b0bf351",
+      "name": "Format Config Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2592,
+        768
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $json.voiceFileId }}",
+        "additionalFields": {}
+      },
+      "id": "33499a11-446b-4b70-a6b4-673b9387f4cf",
+      "name": "Telegram Get Voice File",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.3,
+      "position": [
+        672,
+        480
+      ],
+      "webhookId": "d4fa4d3b-17ae-4fee-8bd0-305ad7c54019",
+      "credentials": {
+        "telegramApi": {
+          "id": "3V2XNp295cu1jKdJ",
+          "name": "Telegram account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "inputType": "binary",
+        "modelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "models/gemini-3.5-flash-lite"
+        },
+        "operation": "analyze",
+        "options": {},
+        "resource": "audio",
+        "text": "You are the intent router for Bidhayathu Noor AI Studio (Kerala Nikah & wedding dry fruit return gift pouches). Transcribe this Malayalam, Manglish, or English voice note AND extract the user intent.\n\nIMPORTANT TRANSCRIPTION RULE:\nTranscribe Malayalam/Manglish audio in **Malayalam script or Manglish (Latin script) — NEVER Hindi/Devanagari script**.\n\nReturn STRICT valid JSON only with NO markdown fences:\n{ \"route\": \"ADS\" | \"REEL\" | \"AI_VIDEO\" | \"POSTER\" | \"STATUS\" | \"HELP\", \"locations\": \"\", \"keywords\": \"\", \"targetProfile\": \"\", \"maxItems\": 3, \"transcript\": \"\" }\n\nEXPLICIT ROUTING & KEYWORD RULES:\n1. \"REEL\": Whenever the user asks for Instagram reels, viral reels, റീൽ, or റീലുകൾ (and NOT AI videos), MUST output exact \"route\": \"REEL\" and extract ONLY the clean topic keyword (e.g., \"return gift pouch എന്ന കീവേഡിലുള്ള Instagram reel viral ആയത്\" -> { \"route\": \"REEL\", \"keywords\": \"return gift pouch\", \"locations\": \"AUTO\" }). Extract location ONLY if explicitly named, else \"AUTO\".\n2. \"POSTER\": Output \"route\": \"POSTER\". NEVER invent or default \"keywords\" to \"return gift\", \"return gift pouch\", \"nikah\", or \"bidhayathu noor\" unless the user explicitly mentioned those words. If the user asks for general brand/viral/ad posters, output \"keywords\": \"\". Ignore filler words (brand, brands, viral, poster, posters, ad, ads, commercial, social media).\n3. \"AI_VIDEO\": Output \"route\": \"AI_VIDEO\", \"keywords\": \"\", \"locations\": \"AUTO\" (unless a specific place is mentioned).\n4. \"ADS\": Meta/Facebook ads -> \"route\": \"ADS\", default \"locations\": \"Malappuram\", default \"keywords\": \"return gift\".\n5. \"STATUS\": Status/counts/summary requests.\n6. \"HELP\": Output \"HELP\" ONLY if the user explicitly asks for help, commands, or menu.\n7. \"targetProfile\": Extract ONLY if the user explicitly gives an Instagram profile URL (instagram.com/<handle>) or @handle; otherwise \"\".\n8. \"maxItems\": Integer clamped between 1 and 5 (default 3)."
+      },
+      "id": "7d1a475d-f0a3-4fd7-9697-9a7a39f15787",
+      "name": "Gemini Voice Intent Router",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        960,
+        944
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "Am6dfB3zC1TRAKVn",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const auth = $(\"Auth Gate & Input Detector\").first()?.json || {};\nconst chatId = auth.chatId || \"6044032097\";\nconst originalText = String(auth.originalText || auth.rawText || \"\").trim();\nconst aiItem = $input.first()?.json || {};\n\nconst geminiError = aiItem.error\n  ? (typeof aiItem.error === \"string\" ? aiItem.error : (aiItem.error.message || JSON.stringify(aiItem.error)))\n  : \"\";\n\nlet rawText = \"\";\nlet parsed = null;\n\nif (!geminiError) {\n  if (typeof aiItem === \"object\" && aiItem !== null && typeof aiItem.route === \"string\" && aiItem.route.trim()) {\n    parsed = aiItem;\n    rawText = JSON.stringify(aiItem);\n  } else {\n    const candidate =\n      aiItem.candidates?.[0]?.content?.parts?.[0]?.text ??\n      aiItem.content?.parts?.[0]?.text ??\n      aiItem.text ??\n      aiItem.output ??\n      \"\";\n    if (typeof candidate === \"object\" && candidate !== null) {\n      if (typeof candidate.route === \"string\") {\n        parsed = candidate;\n      }\n      rawText = JSON.stringify(candidate);\n    } else {\n      rawText = String(candidate || \"\");\n    }\n  }\n}\n\nif (!parsed && rawText) {\n  let cleaned = rawText\n    .replace(/^\\s*```(?:json)?\\s*/i, \"\")\n    .replace(/\\s*```\\s*$/i, \"\")\n    .trim();\n\n  cleaned = cleaned\n    .replace(/\\\\(?![\\\\\"\\/bfnrtu])/g, \"\\\\n\")\n    .replace(/,\\s*([}\\]])/g, \"$1\");\n\n  try {\n    parsed = JSON.parse(cleaned);\n  } catch (e) {\n    const match = cleaned.match(/\\{[\\s\\S]*\\}/);\n    if (match) {\n      try {\n        parsed = JSON.parse(match[0]);\n      } catch (_) {\n        parsed = null;\n      }\n    }\n  }\n}\n\nconst ROUTE_SYNONYMS = {\n  REEL: \"REEL\",\n  REELS: \"REEL\",\n  IG_REEL: \"REEL\",\n  IG_REELS: \"REEL\",\n  INSTAGRAM_REEL: \"REEL\",\n  VIRAL_REEL: \"REEL\",\n  VIDEO: \"REEL\",\n  POSTER: \"POSTER\",\n  POSTERS: \"POSTER\",\n  IG_POSTER: \"POSTER\",\n  AD_POSTER: \"POSTER\",\n  AI_VIDEO: \"AI_VIDEO\",\n  AI_VIDEOS: \"AI_VIDEO\",\n  AI_AD: \"AI_VIDEO\",\n  AI_ADS: \"AI_VIDEO\",\n  AI_COMMERCIAL: \"AI_VIDEO\",\n  ADS: \"ADS\",\n  META_ADS: \"ADS\",\n  AD: \"ADS\",\n  LOCAL_ADS: \"ADS\",\n  STATUS: \"STATUS\",\n  HELP: \"HELP\"\n};\n\nconst rawRoute = String(parsed?.route || \"\").trim().toUpperCase();\nlet route = ROUTE_SYNONYMS[rawRoute] || \"\";\n\nconst transcript = String(parsed?.transcript || originalText || \"\").trim();\nconst rescueText = (originalText + \" \" + transcript).trim();\nconst lowerRescue = rescueText.toLowerCase();\n\nconst stripReelFillers = (text) => {\n  const fillers = [\n    \"instagram\", \"ig\", \"reel\", \"reels\", \"viral\", \"video\", \"link\", \"links\",\n    \"tharoo\", \"tharu\", \"ennam\", \"keyword\", \"keywords\", \"aayath\", \"ulla\",\n    \"എന്ന\", \"കീവേഡിലുള്ള\", \"വൈറൽ\", \"ആയത്\", \"റീൽ\", \"റീലുകൾ\", \"ലിങ്ക്\", \"തരൂ\",\n    \"കാണിക്കൂ\", \"ഉള്ള\", \"ഏറ്റവും\", \"പുതിയ\", \"top\", \"best\", \"find\", \"show\", \"me\"\n  ];\n  let out = String(text || \"\");\n  for (const w of fillers) {\n    if (/^[\\u0D00-\\u0D7F]+$/.test(w)) {\n      out = out.split(w).join(\" \");\n    } else {\n      out = out.replace(new RegExp(\"\\\\b\" + w + \"\\\\b\", \"gi\"), \" \");\n    }\n  }\n  return out\n    .replace(/https?:\\/\\/\\S+/gi, \" \")\n    .replace(/@[A-Za-z0-9._]+/g, \" \")\n    .replace(/[^\\p{L}\\p{N}\\s-]/gu, \" \")\n    .replace(/\\s+/g, \" \")\n    .trim();\n};\n\nconst explicitHelpAsked = /\\b(help|menu|commands?)\\b|\\/help|\\/start|സഹായം|മെനു/i.test(rescueText);\n\nlet keywords = parsed?.keywords == null ? \"\" : String(parsed.keywords).trim();\nlet locations = parsed?.locations == null ? \"\" : String(parsed.locations).trim();\nconst rawProfile = parsed?.targetProfile == null ? \"\" : String(parsed.targetProfile).trim();\nconst targetProfile = [\"none\", \"null\", \"auto\", \"global\"].includes(rawProfile.toLowerCase()) ? \"\" : rawProfile;\n\n// Malayalam/Manglish/English Rescue if Gemini failed OR wrongly returned HELP\nif (!route || (route === \"HELP\" && !explicitHelpAsked)) {\n  if (/ai\\s*(?:video|ad|ads|commercial)|എഐ\\s*വീഡിയോ/i.test(lowerRescue)) {\n    route = \"AI_VIDEO\";\n    keywords = \"\";\n    locations = \"AUTO\";\n  } else if (/\\breels?\\b|റീൽ|റീലു/i.test(rescueText)) {\n    route = \"REEL\";\n    if (!keywords) {\n      keywords = stripReelFillers(originalText || transcript);\n    }\n  } else if (/\\bposters?\\b|പോസ്റ്റർ/i.test(rescueText)) {\n    route = \"POSTER\";\n  } else if (/meta\\s*ads?|return\\s*gift\\s*ads?|ആഡ്/i.test(rescueText)) {\n    route = \"ADS\";\n  }\n}\n\n// Strict Poster / AI_VIDEO Cleanup\nconst POSTER_GENERIC_WORDS = new Set([\n  \"brand\", \"brands\", \"viral\", \"poster\", \"posters\", \"ad\", \"ads\",\n  \"commercial\", \"social\", \"media\", \"product\", \"service\", \"any\", \"all\"\n]);\n\nif (route === \"AI_VIDEO\") {\n  keywords = \"\";\n} else if (route === \"POSTER\") {\n  const tokens = keywords\n    .toLowerCase()\n    .replace(/[^a-z0-9\\s]/g, \" \")\n    .split(/\\s+/)\n    .filter(Boolean);\n  if (tokens.length === 0 || tokens.every((t) => POSTER_GENERIC_WORDS.has(t))) {\n    keywords = \"\";\n  }\n} else if (route === \"REEL\" && !keywords) {\n  keywords = stripReelFillers(originalText || transcript);\n} else if (route === \"ADS\") {\n  keywords = keywords || \"return gift\";\n}\n\nconst AUTO_LOC_SENTINELS = new Set([\"\", \"auto\", \"any\", \"global\", \"worldwide\", \"none\"]);\nif (route === \"ADS\") {\n  locations = AUTO_LOC_SENTINELS.has(locations.toLowerCase()) ? \"Malappuram\" : locations;\n} else {\n  locations = AUTO_LOC_SENTINELS.has(locations.toLowerCase()) ? \"AUTO\" : locations;\n}\n\nconst numMax = Number(parsed?.maxItems);\nconst maxItems = Number.isFinite(numMax) ? Math.min(5, Math.max(1, Math.round(numMax))) : 3;\n\n// No Silent /help on Errors\nif (!route || (!parsed && route === \"HELP\" && !explicitHelpAsked)) {\n  const reason = geminiError\n    ? geminiError.slice(0, 140)\n    : (!rawText ? \"Empty AI response\" : \"Could not parse intent JSON\");\n  return [{\n    json: {\n      chatId,\n      route: \"ERROR\",\n      originalText,\n      locations: \"AUTO\",\n      keywords: \"\",\n      targetProfile: \"\",\n      maxItems,\n      transcript,\n      replyText: \"⚠️ Message process cheyyan pattiyilla: \" + reason\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    chatId,\n    route,\n    originalText,\n    locations,\n    keywords,\n    targetProfile,\n    maxItems,\n    transcript\n  }\n}];"
+      },
+      "id": "c5e78aeb-5506-4e29-9308-cec450098834",
+      "name": "Defensive Intent JSON Parser",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1248,
+        1152
+      ]
+    },
+    {
+      "parameters": {
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "HELP"
+        },
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "ADS"
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                }
+              },
+              "outputKey": "ADS",
+              "renameOutput": true
+            },
+            {
+              "conditions": {
+                "combinator": "or",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "REEL"
+                  },
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "AI_VIDEO"
+                  },
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "POSTER"
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                }
+              },
+              "outputKey": "CONTENT",
+              "renameOutput": true
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "STATUS"
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                }
+              },
+              "outputKey": "STATUS",
+              "renameOutput": true
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "ERROR"
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                }
+              },
+              "outputKey": "ERROR",
+              "renameOutput": true
+            }
+          ]
+        }
+      },
+      "id": "431368b2-8ac0-4da1-aa4f-594acd8aa17a",
+      "name": "Route AI Intent",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        1472,
+        1120
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "LaIuOZKypGXeS9N4",
+          "cachedResultName": "[Studio-A] Bidhayathu Noor - Local Meta Ads Spy"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "location": "={{ $json.locations }}",
+            "keyword": "={{ $json.keywords }}",
+            "maxAds": "={{ $json.maxItems }}",
+            "source": "telegram"
+          },
+          "schema": [
+            {
+              "id": "location",
+              "displayName": "location",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "keyword",
+              "displayName": "keyword",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "maxAds",
+              "displayName": "maxAds",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "95f4b4a8-7f69-4f40-bfe7-f4094f3cdb1d",
+      "name": "Run Studio-A (Telegram)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        2368,
+        960
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const intent = $(\"Defensive Intent JSON Parser\").first()?.json || {};\nconst chatId = intent.chatId || \"6044032097\";\nconst res = $input.first()?.json || {};\n\nif (res.error || res.status === \"error\") {\n  return [{\n    json: {\n      chatId,\n      replyText: \"Studio-A (Meta Ads Spy) encountered an issue: \" + String(res.error?.message || res.error || \"Unknown error\") + \"\\nPlease check Apify/Sheets credentials in Studio-A.\"\n    }\n  }];\n}\n\nconst ads = Array.isArray(res.ads) ? res.ads : [];\nconst lines = [\n  \"META ADS SPY REPORT (STUDIO-A)\",\n  \"Query: \" + (res.query || (intent.keywords + \" | \" + intent.locations)),\n  \"New Ads Found: \" + (res.newCount ?? 0) + \" | Returned: \" + ads.length,\n  \"----------------------------------------\"\n];\n\nif (intent.transcript) {\n  lines.push(\"Heard: \" + intent.transcript);\n  lines.push(\"\");\n}\n\nif (ads.length === 0) {\n  lines.push(\"No active ads matched this query.\");\n} else {\n  ads.forEach((a, idx) => {\n    lines.push((idx + 1) + \". \" + (a.Page_Name || \"Unknown Page\") + \" [\" + (a.Tag || \"SEEN\") + \"]\");\n    if (a.Instagram_Handle || a.Page_Or_IG_Link) {\n      lines.push(\"   IG/Page: \" + [a.Instagram_Handle, a.Page_Or_IG_Link].filter(Boolean).join(\" | \"));\n    }\n    if (a.Ad_Library_Link) lines.push(\"   Ad Library: \" + a.Ad_Library_Link);\n    if (a.Creative_URL) lines.push(\"   Creative: \" + a.Creative_URL);\n    lines.push(\"   Days Active: \" + (a.Days_Active ?? 0) + \" | Funnel: \" + (a.Funnel || \"Unknown\") + \" | Local: \" + (a.Local_Match || \"Broad\"));\n    lines.push(\"\");\n  });\n}\n\nif (res.shortStrategy) {\n  lines.push(\"SHORT STRATEGY:\");\n  lines.push(String(res.shortStrategy).trim());\n}\n\nreturn [{ json: { chatId, replyText: lines.join(\"\\n\") } }];"
+      },
+      "id": "521d66f7-476d-4acd-9b5e-239a8daa8ca7",
+      "name": "Format Studio-A Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2592,
+        960
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "cachedResultName": "[Studio-B] Bidhayathu Noor - IG Viral Content Engine",
+          "mode": "id",
+          "value": "RmLpCVy9xQpzENCQ"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "mode",
+              "id": "mode",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "keyword",
+              "id": "keyword",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "location",
+              "id": "location",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "targetProfile",
+              "id": "targetProfile",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "maxItems",
+              "id": "maxItems",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "source",
+              "id": "source",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "keyword": "={{ $json.keywords }}",
+            "location": "={{ $json.locations || \"AUTO\" }}",
+            "maxItems": "={{ $json.maxItems }}",
+            "mode": "={{ $json.route }}",
+            "source": "telegram",
+            "targetProfile": "={{ $json.targetProfile || \"\" }}"
+          }
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "7247bc1f-2e5e-4d9a-925c-890c07bd032f",
+      "name": "Run Studio-B (Telegram)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        2368,
+        1152
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const intent = $(\"Defensive Intent JSON Parser\").first()?.json || {};\nconst chatId = intent.chatId || \"6044032097\";\nconst res = $input.first()?.json || {};\n\nif (res.error || res.status === \"error\") {\n  return [{\n    json: {\n      chatId,\n      replyText: \"Studio-B (IG Viral Content Engine) encountered an issue: \" + String(res.error?.message || res.error || \"Unknown error\") + \"\\nPlease check Apify/Gemini/Sheets credentials in Studio-B.\"\n    }\n  }];\n}\n\nconst items = Array.isArray(res.items) ? res.items : [];\nconst newCount = Number(res.newCount ?? items.length);\nconst mode = res.mode || intent.route || \"REEL\";\nconst discoverySource = String(res.discoverySource || (intent.targetProfile ? \"PROFILE\" : \"GLOBAL_HASHTAG\")).toUpperCase();\nconst discoveryLabel = discoverySource === \"PROFILE\"\n  ? \"PROFILE: \" + (intent.targetProfile || res.query || \"@brand\")\n  : \"GLOBAL\";\nconst rawLoc = String(res.location || intent.locations || \"AUTO\").trim();\nconst displayLocation = !rawLoc || rawLoc.toUpperCase() === \"AUTO\" ? \"AUTO / Global\" : rawLoc;\n\nconst lines = [\n  \"IG COMMERCIAL CONTENT REPORT (\" + mode + \" - STUDIO-B)\",\n  \"Discovery Mode: \" + discoveryLabel,\n  \"Location: \" + displayLocation,\n  \"Query: \" + (res.query || (mode + \" | \" + (intent.keywords || \"COMMERCIAL_ADS\"))),\n  \"New Items Saved: \" + newCount,\n  \"----------------------------------------\"\n];\n\nif (intent.transcript) {\n  lines.push(\"Heard: \" + intent.transcript);\n  lines.push(\"\");\n}\n\nif (newCount === 0 || items.length === 0) {\n  const reason = String(res.shortStrategy || \"\").trim() || \"No high-reach commercial brand items passed the filter for this query.\";\n  lines.push(reason);\n} else {\n  items.forEach((it, idx) => {\n    lines.push((idx + 1) + \". \" + (it.Creator_Handle || \"@unknown\"));\n    lines.push(\"   Views: \" + (it.Views ?? 0) + \" | Likes: \" + (it.Likes ?? 0) + \" | ER%: \" + (it.ER_Percent ?? 0) + \"%\");\n    if (it.Short_Hook_Note) lines.push(\"   Hook: \" + it.Short_Hook_Note);\n    if (it.Instagram_URL) lines.push(\"   Link: \" + it.Instagram_URL);\n    lines.push(\"\");\n  });\n\n  if (res.shortStrategy) {\n    lines.push(\"SHORT STRATEGY:\");\n    lines.push(String(res.shortStrategy).trim());\n  }\n}\n\nreturn [{ json: { chatId, replyText: lines.join(\"\\n\") } }];"
+      },
+      "id": "d0a44baf-6c7d-4db6-8b58-29f9a12274fd",
+      "name": "Format Studio-B Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2592,
+        1152
+      ]
+    },
+    {
+      "parameters": {
+        "builtInTools": {},
+        "jsonOutput": true,
+        "messages": {
+          "values": [
+            {
+              "content": "=You are the intent router for Bidhayathu Noor AI Studio (Kerala Nikah & wedding dry fruit return gift pouches). Parse this Malayalam, Manglish, or English message: \"{{ $json.originalText || $json.rawText }}\"\n\nReturn STRICT valid JSON only with NO markdown fences:\n{ \"route\": \"ADS\" | \"REEL\" | \"AI_VIDEO\" | \"POSTER\" | \"STATUS\" | \"HELP\", \"locations\": \"\", \"keywords\": \"\", \"targetProfile\": \"\", \"maxItems\": 3, \"transcript\": \"\" }\n\nEXPLICIT ROUTING & KEYWORD RULES:\n1. \"REEL\": Whenever the user asks for Instagram reels, viral reels, റീൽ, or റീലുകൾ (and NOT AI videos), MUST output exact \"route\": \"REEL\" and extract ONLY the clean topic keyword (e.g., \"return gift pouch എന്ന കീവേഡിലുള്ള Instagram reel viral ആയത്\" -> { \"route\": \"REEL\", \"keywords\": \"return gift pouch\", \"locations\": \"AUTO\" }). Extract location ONLY if explicitly named, else \"AUTO\".\n2. \"POSTER\": Output \"route\": \"POSTER\". NEVER invent or default \"keywords\" to \"return gift\", \"return gift pouch\", \"nikah\", or \"bidhayathu noor\" unless the user explicitly mentioned those words. If the user asks for general brand/viral/ad posters, output \"keywords\": \"\". Ignore filler words (brand, brands, viral, poster, posters, ad, ads, commercial, social media).\n3. \"AI_VIDEO\": Output \"route\": \"AI_VIDEO\", \"keywords\": \"\", \"locations\": \"AUTO\" (unless a specific place is mentioned).\n4. \"ADS\": Meta/Facebook ads -> \"route\": \"ADS\", default \"locations\": \"Malappuram\", default \"keywords\": \"return gift\".\n5. \"STATUS\": Status/counts/summary requests.\n6. \"HELP\": Output \"HELP\" ONLY if the user explicitly asks for help, commands, or menu.\n7. \"targetProfile\": Extract ONLY if the user explicitly gives an Instagram profile URL (instagram.com/<handle>) or @handle; otherwise \"\".\n8. \"maxItems\": Integer clamped between 1 and 5 (default 3).\n9. \"transcript\": Original or short translated query (Malayalam/Manglish/English — NEVER Hindi/Devanagari script)."
+            }
+          ]
+        },
+        "modelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "models/gemini-3.5-flash-lite"
+        },
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "id": "7d661b21-a8b6-4c70-8e1b-b86a46683f98",
+      "name": "Gemini Text Intent Router",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        896,
+        1248
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "Am6dfB3zC1TRAKVn",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Sunday 8 PM IST Auto-Update": {
+      "main": [
+        [
+          {
+            "node": "Read Studio_Config (Sunday)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Studio_Config (Sunday)": {
+      "main": [
+        [
+          {
+            "node": "Filter Active Config Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Active Config Rows": {
+      "main": [
+        [
+          {
+            "node": "Loop Active Config Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Sunday Weekly Digest": {
+      "main": [
+        [
+          {
+            "node": "Chunk Messages (3500-char safe)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chunk Messages (3500-char safe)": {
+      "main": [
+        [
+          {
+            "node": "Optional WhatsApp Cloud API (Disabled)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Telegram Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is ADS Config Row?": {
+      "main": [
+        [
+          {
+            "node": "Run Studio-A (Sunday)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Run Studio-B (Sunday)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Studio-A (Sunday)": {
+      "main": [
+        [
+          {
+            "node": "Wait 2s (Rate Limit)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 2s (Rate Limit)": {
+      "main": [
+        [
+          {
+            "node": "Loop Active Config Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Active Config Rows": {
+      "main": [
+        [
+          {
+            "node": "Format Sunday Weekly Digest",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Is ADS Config Row?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Studio-B (Sunday)": {
+      "main": [
+        [
+          {
+            "node": "Wait 2s (Rate Limit)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BN Studio Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Auth Gate & Input Detector",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auth Gate & Input Detector": {
+      "main": [
+        [
+          {
+            "node": "Route Telegram Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Telegram Input": {
+      "main": [
+        [
+          {
+            "node": "Chunk Messages (3500-char safe)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Help Menu",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Studio_Ads (Status)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Studio_Ads (Latest)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Studio_Content (Latest)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Studio_Config (List)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram Get Voice File",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gemini Text Intent Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Help Menu": {
+      "main": [
+        [
+          {
+            "node": "Chunk Messages (3500-char safe)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Studio_Ads (Status)": {
+      "main": [
+        [
+          {
+            "node": "Read Studio_Content (Status)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Studio_Content (Status)": {
+      "main": [
+        [
+          {
+            "node": "Read Studio_Strategy (Status)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Studio_Strategy (Status)": {
+      "main": [
+        [
+          {
+            "node": "Read Studio_Config (Status)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Studio_Config (Status)": {
+      "main": [
+        [
+          {
+            "node": "Format Status Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Status Summary": {
+      "main": [
+        [
+          {
+            "node": "Chunk Messages (3500-char safe)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Studio_Ads (Latest)": {
+      "main": [
+        [
+          {
+            "node": "Read Studio_Strategy (Latest Ads)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Studio_Strategy (Latest Ads)": {
+      "main": [
+        [
+          {
+            "node": "Format Latest Ads Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Latest Ads Report": {
+      "main": [
+        [
+          {
+            "node": "Chunk Messages (3500-char safe)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Studio_Content (Latest)": {
+      "main": [
+        [
+          {
+            "node": "Read Studio_Strategy (Latest Content)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Studio_Strategy (Latest Content)": {
+      "main": [
+        [
+          {
+            "node": "Format Latest Content Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Latest Content Report": {
+      "main": [
+        [
+          {
+            "node": "Chunk Messages (3500-char safe)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Studio_Config (List)": {
+      "main": [
+        [
+          {
+            "node": "Format Config Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Config Report": {
+      "main": [
+        [
+          {
+            "node": "Chunk Messages (3500-char safe)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Get Voice File": {
+      "main": [
+        [
+          {
+            "node": "Gemini Voice Intent Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Voice Intent Router": {
+      "main": [
+        [
+          {
+            "node": "Defensive Intent JSON Parser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Defensive Intent JSON Parser": {
+      "main": [
+        [
+          {
+            "node": "Route AI Intent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route AI Intent": {
+      "main": [
+        [
+          {
+            "node": "Run Studio-A (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Run Studio-B (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Studio_Ads (Status)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Chunk Messages (3500-char safe)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Help Menu",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Studio-A (Telegram)": {
+      "main": [
+        [
+          {
+            "node": "Format Studio-A Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Studio-A Report": {
+      "main": [
+        [
+          {
+            "node": "Chunk Messages (3500-char safe)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Studio-B (Telegram)": {
+      "main": [
+        [
+          {
+            "node": "Format Studio-B Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Studio-B Report": {
+      "main": [
+        [
+          {
+            "node": "Chunk Messages (3500-char safe)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Text Intent Router": {
+      "main": [
+        [
+          {
+            "node": "Defensive Intent JSON Parser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "timezone": "Asia/Kolkata",
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "binaryMode": "separate"
+  },
+  "versionId": "262150ca-fa94-43e1-ac22-f6490fa5c710",
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "id": "6R3RbTRA0v6xjr6O",
+  "tags": []
+}

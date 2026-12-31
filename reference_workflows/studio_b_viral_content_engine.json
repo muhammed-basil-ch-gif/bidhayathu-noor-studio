@@ -1,0 +1,884 @@
+{
+  "name": "[Studio-B] Bidhayathu Noor - IG Viral Content Engine",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "bn-studio-content",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "5d381e80-276c-4d14-9e0c-1cd1955a51c1",
+      "name": "Studio Content Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        32
+      ],
+      "webhookId": "2d29c4b4-48ce-42d6-bcff-c25b4243b9de"
+    },
+    {
+      "parameters": {
+        "jsCode": "const STUDIO_SECRET = \"basil_ch_n8n\";\n\nconst raw = $input.first()?.json || {};\nconst isWebhook = Boolean(raw.headers || raw.webhookUrl);\nconst payload = isWebhook ? (raw.body || {}) : raw;\n\nif (isWebhook) {\n  const headers = raw.headers || {};\n  const headerKey = Object.keys(headers).find((k) => k.toLowerCase() === \"x-studio-key\");\n  const providedKey = headerKey ? String(headers[headerKey] || \"\").trim() : \"\";\n  if (!providedKey || providedKey !== STUDIO_SECRET) {\n    return [{\n      json: {\n        status: \"error\",\n        error: \"Unauthorized\",\n        authorized: false\n      }\n    }];\n  }\n}\n\nconst rawMode = String(payload.mode || \"REEL\").trim().toUpperCase();\nconst mode = [\"REEL\", \"AI_VIDEO\", \"POSTER\"].includes(rawMode) ? rawMode : \"REEL\";\n\nconst rawKw = payload.keyword == null ? \"\" : String(payload.keyword).trim();\nconst EMPTY_KW_SENTINELS = new Set([\n  \"\", \"none\", \"any\", \"all\",\n  \"all_brand_ai\", \"all_viral_posters\",\n  \"brand_ai_ads\", \"brand_social_posters\"\n]);\nlet keyword = EMPTY_KW_SENTINELS.has(rawKw.toLowerCase()) ? \"\" : rawKw;\n\nconst rawLoc = payload.location == null ? \"\" : String(payload.location).trim();\nconst AUTO_LOC_SENTINELS = new Set([\"\", \"auto\", \"any\", \"global\", \"worldwide\"]);\nconst isAutoLocation = AUTO_LOC_SENTINELS.has(rawLoc.toLowerCase());\nconst locationSlug = isAutoLocation\n  ? \"\"\n  : rawLoc.toLowerCase().replace(/[^a-z0-9]/g, \"\");\nconst location = isAutoLocation || !locationSlug ? \"AUTO\" : rawLoc;\n\nconst parsedMax = Number(payload.maxItems);\nconst maxItems = Number.isFinite(parsedMax) ? Math.min(5, Math.max(1, Math.round(parsedMax))) : 3;\nconst source = String(payload.source || (isWebhook ? \"webhook\" : \"subworkflow\"));\n\nconst parseTargetProfile = (rawProfile) => {\n  const s = String(rawProfile || \"\").trim();\n  if (!s) return null;\n  const lower = s.toLowerCase();\n  if ([\"none\", \"null\", \"auto\", \"global\"].includes(lower)) return null;\n\n  // Reject post/reel/tv/story URLs\n  if (/instagram\\.com\\/(?:reel|reels|p|tv|stories|explore)\\b/i.test(s)) {\n    return null;\n  }\n\n  let handle = \"\";\n  const urlMatch = s.match(/(?:https?:\\/\\/)?(?:www\\.)?instagram\\.com\\/([A-Za-z0-9._]{1,30})(?:\\/|\\?|#|$)/i);\n  if (urlMatch) {\n    handle = urlMatch[1];\n  } else if (/^@[A-Za-z0-9._]{1,30}$/.test(s)) {\n    handle = s.slice(1);\n  } else if (/^[A-Za-z0-9._]{1,30}$/.test(s) && !s.includes(\" \")) {\n    handle = s;\n  }\n\n  const reserved = new Set([\"reel\", \"reels\", \"p\", \"tv\", \"stories\", \"explore\", \"accounts\", \"about\", \"direct\"]);\n  if (!handle || reserved.has(handle.toLowerCase())) return null;\n\n  return {\n    cleanHandle: handle,\n    profileUrl: `https://www.instagram.com/${handle}/`\n  };\n};\n\nconst toSlug = (str) =>\n  String(str || \"\")\n    .toLowerCase()\n    .replace(/[^a-z0-9]/g, \"\")\n    .trim();\n\nconst pickRotatedPool = (pools) => {\n  const seed = Math.floor(Date.now() / 3600000) + Math.floor(Math.random() * pools.length);\n  return pools[seed % pools.length].slice();\n};\n\nconst POSTER_FILLER_WORDS = new Set([\n  \"brand\", \"brands\", \"viral\", \"poster\", \"posters\",\n  \"ad\", \"ads\", \"commercial\", \"social\", \"media\"\n]);\n\nconst parsedProfile = parseTargetProfile(payload.targetProfile);\nlet discoverySource = \"GLOBAL_HASHTAG\";\nlet profileUrl = \"\";\nlet targetHandle = \"\";\nlet effectiveKeyword = \"\";\nlet hashtagSlugs = [];\n\nif (parsedProfile) {\n  discoverySource = \"PROFILE\";\n  profileUrl = parsedProfile.profileUrl;\n  targetHandle = parsedProfile.cleanHandle;\n  effectiveKeyword = `PROFILE:@${targetHandle} (${mode})`;\n} else {\n  discoverySource = \"GLOBAL_HASHTAG\";\n  if (mode === \"REEL\") {\n    if (!keyword) {\n      return [{\n        json: {\n          status: \"error\",\n          error: \"Please provide a keyword or an Instagram profile URL/@handle for REEL search.\",\n          authorized: false\n        }\n      }];\n    }\n    const words = keyword.toLowerCase().replace(/[^a-z0-9\\s]/g, \" \").split(/\\s+/).filter(Boolean);\n    const fullSlug = toSlug(keyword);\n    const slugs = [];\n    if (words.length >= 3) {\n      const coreTwo = words.slice(0, 2).join(\"\");\n      const coreTag = coreTwo.endsWith(\"s\") ? coreTwo : `${coreTwo}s`;\n      slugs.push(coreTag, fullSlug);\n      if (location !== \"AUTO\" && locationSlug) {\n        slugs[1] = `${locationSlug}${coreTwo}`;\n      }\n    } else {\n      slugs.push(fullSlug);\n      if (location !== \"AUTO\" && locationSlug) {\n        slugs.push(`${locationSlug}${fullSlug}`);\n      } else if (!fullSlug.endsWith(\"s\")) {\n        slugs.push(`${fullSlug}s`);\n      }\n    }\n    hashtagSlugs = Array.from(new Set(slugs.filter(Boolean))).slice(0, 2);\n    effectiveKeyword = location === \"AUTO\" ? keyword : `${keyword} (${location})`;\n  } else if (mode === \"AI_VIDEO\") {\n    const aiAdPools = [\n      [\"aiads\", \"aicommercial\"],\n      [\"aiproductvideo\", \"aiadvertising\"],\n      [\"aiad\", \"aivideocreation\"],\n      [\"creativeai\", \"infeedai\"],\n      [\"aicommercials\", \"brandai\"]\n    ];\n    const picked = pickRotatedPool(aiAdPools);\n    if (location !== \"AUTO\" && locationSlug) {\n      hashtagSlugs = [picked[0], `${locationSlug}ads`];\n    } else {\n      hashtagSlugs = picked;\n    }\n    effectiveKeyword = location === \"AUTO\" ? \"BRAND_AI_ADS\" : `BRAND_AI_ADS (${location})`;\n  } else if (mode === \"POSTER\") {\n    const cleanPosterWords = keyword\n      .toLowerCase()\n      .replace(/[^a-z0-9\\s]/g, \" \")\n      .split(/\\s+/)\n      .filter((w) => w && !POSTER_FILLER_WORDS.has(w));\n    keyword = cleanPosterWords.join(\" \");\n\n    if (cleanPosterWords.length > 0) {\n      // Keep max 2 words so we never generate dead 3-word compounds like #returngiftpouchposter\n      const shortCore = cleanPosterWords.slice(0, 2).join(\"\");\n      const shortOne = cleanPosterWords[0];\n      if (location !== \"AUTO\" && locationSlug) {\n        hashtagSlugs = [`${shortOne}poster`, `${locationSlug}ads`];\n      } else {\n        hashtagSlugs = Array.from(new Set([`${shortCore}`, `${shortOne}poster`])).slice(0, 2);\n      }\n      effectiveKeyword = location === \"AUTO\" ? keyword : `${keyword} (${location})`;\n    } else {\n      const posterPools = [\n        [\"socialmediaposter\", \"productposter\"],\n        [\"advertisingposter\", \"brandposter\"],\n        [\"socialmediadesign\", \"adcreative\"],\n        [\"creativeadvertising\", \"commercialposter\"],\n        [\"marketingposter\", \"socialmediaads\"]\n      ];\n      const picked = pickRotatedPool(posterPools);\n      if (location !== \"AUTO\" && locationSlug) {\n        hashtagSlugs = [picked[0], `${locationSlug}advertising`];\n      } else {\n        hashtagSlugs = picked;\n      }\n      effectiveKeyword = location === \"AUTO\" ? \"BRAND_SOCIAL_POSTERS\" : `BRAND_SOCIAL_POSTERS (${location})`;\n    }\n  }\n}\n\nreturn [{\n  json: {\n    authorized: true,\n    mode,\n    discoverySource,\n    profileUrl,\n    targetHandle,\n    keyword: effectiveKeyword,\n    rawKeyword: keyword,\n    effectiveKeyword,\n    location,\n    locationSlug,\n    maxItems,\n    source,\n    query: `${mode} | ${effectiveKeyword}`,\n    hashtagSlugs\n  }\n}];"
+      },
+      "id": "961e7e23-e6a7-46be-846c-decfb9817656",
+      "name": "Validate Auth & Route Dual-Mode Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.authorized }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "06703fd1-b837-4608-9649-f65a4b42059e",
+      "name": "Authorized?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM",
+          "mode": "list",
+          "cachedResultName": "Bidhayathu Noor AI Studio",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1003,
+          "mode": "list",
+          "cachedResultName": "Studio_Content",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit#gid=1003"
+        },
+        "options": {}
+      },
+      "id": "1e58d9da-543c-4cca-ae0f-495d1ace4078",
+      "name": "Read Existing Content URLs",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        672,
+        32
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "fNAyQLXtcAbs1zcG",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "mode"
+            },
+            {
+              "name": "keyword"
+            },
+            {
+              "name": "location"
+            },
+            {
+              "name": "targetProfile"
+            },
+            {
+              "name": "maxItems",
+              "type": "number"
+            },
+            {
+              "name": "source"
+            }
+          ]
+        }
+      },
+      "id": "32847d93-0cbd-460b-b55e-48999d6ddcbe",
+      "name": "Sub-Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $(\"Validate Auth & Route Dual-Mode Plan\").first().json.discoverySource }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "PROFILE"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          }
+        },
+        "options": {}
+      },
+      "id": "1eda3183-6458-46b7-8f12-fdb6e9c84002",
+      "name": "GLOBAL_HASHTAG vs PROFILE",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        896,
+        128
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/apify~instagram-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ directUrls: [$(\"Validate Auth & Route Dual-Mode Plan\").first().json.profileUrl], resultsType: \"posts\", resultsLimit: 20 }) }}",
+        "options": {}
+      },
+      "id": "33e2796d-7b2a-4ed9-a678-0a8f0a622b5c",
+      "name": "Apify Brand Profile Scraper",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1152,
+        0
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "8toNXD59fFAir1CD",
+          "name": "n8n bidhayathu noor"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $(\"Validate Auth & Route Dual-Mode Plan\").first()?.json || {};\nconst mode = meta.mode || \"REEL\";\nconst discoverySource = meta.discoverySource || \"GLOBAL_HASHTAG\";\nconst rawKeyword = String(meta.rawKeyword || \"\").trim();\nconst effectiveKeyword = meta.effectiveKeyword || meta.keyword || \"\";\nconst location = meta.location || \"AUTO\";\nconst targetHandle = meta.targetHandle || \"\";\nconst maxItems = Number(meta.maxItems || 3);\nconst finalistCap = Math.min(maxItems + 4, 7);\n\nconst normalizeIgUrl = (rawUrl, isVideo) => {\n  if (!rawUrl || typeof rawUrl !== \"string\") return \"\";\n  let cleaned = rawUrl.trim().split(\"#\")[0].split(\"?\")[0];\n  cleaned = cleaned.replace(/^http:\\/\\//i, \"https://\");\n  cleaned = cleaned.replace(/\\/reels\\//i, \"/reel/\");\n  const match = cleaned.match(/^https:\\/\\/(?:www\\.)?instagram\\.com\\/(reel|p)\\/([A-Za-z0-9_-]+)/i);\n  if (!match) return \"\";\n  const seg = isVideo ? \"reel\" : \"p\";\n  return `https://www.instagram.com/${seg}/${match[2]}/`;\n};\n\nconst existingRows = $(\"Read Existing Content URLs\").all().map((i) => i.json || {});\nconst existingSet = new Set();\nfor (const r of existingRows) {\n  const raw = String(r.Instagram_URL || r.instagram_url || \"\").trim().split(\"#\")[0].split(\"?\")[0];\n  const m = raw.match(/instagram\\.com\\/(?:reel|reels|p)\\/([A-Za-z0-9_-]+)/i);\n  if (m) existingSet.add(m[1]);\n}\n\nconst rawInputs = $input.all().map((i) => i.json || {});\nconst posts = [];\nfor (const item of rawInputs) {\n  if (Array.isArray(item.items)) {\n    posts.push(...item.items);\n  } else if (item && (item.url || item.shortCode || item.id)) {\n    posts.push(item);\n  }\n}\n\nconst AI_JUNK_TERMS = [\n  \"tutorial\", \"how to make\", \"prompt in bio\", \"comment prompt\",\n  \"free tool\", \"ai news\", \"top 5 ai tools\", \"link in bio for course\"\n];\nconst AI_BRAND_OVERRIDE_TERMS = [\n  \"commercial\", \"product ad\", \"brand ad\", \"campaign\", \"ad for\", \"promo\"\n];\nconst POSTER_JUNK_TERMS = [\n  \"movie poster\", \"film poster\", \"concert\", \"wall art\",\n  \"art exhibition\", \"quote of the day\", \"meme\"\n];\n\nconst nowMs = Date.now();\nconst window120DaysMs = 120 * 86400000;\nconst seenCodes = new Set();\nconst eligible = [];\n\nfor (const p of posts) {\n  const pType = String(p.type || \"\").toLowerCase();\n  const prodType = String(p.productType || \"\").toLowerCase();\n  const views = Math.max(0, Number(p.videoPlayCount ?? p.videoViewCount ?? p.playCount ?? 0) || 0);\n  const likes = Math.max(0, Number(p.likesCount ?? p.likes ?? 0) || 0);\n  const comments = Math.max(0, Number(p.commentsCount ?? p.comments ?? 0) || 0);\n\n  const isVideo =\n    pType === \"video\" ||\n    prodType === \"clips\" ||\n    Number(p.videoViewCount || 0) > 0 ||\n    Number(p.videoPlayCount || 0) > 0;\n  const isImageOrCarousel = (pType === \"image\" || pType === \"sidecar\") && !isVideo;\n\n  // 1. Strict Media-Type Filter (BOTH branches)\n  if (mode === \"REEL\" || mode === \"AI_VIDEO\") {\n    if (!isVideo) continue;\n  } else if (mode === \"POSTER\") {\n    if (!isImageOrCarousel) continue;\n  }\n\n  // 2. Normalize & Deduplicate URL\n  let shortCode = String(p.shortCode || \"\").trim();\n  if (!shortCode && p.url) {\n    const m = String(p.url).match(/instagram\\.com\\/(?:reel|reels|p)\\/([A-Za-z0-9_-]+)/i);\n    if (m) shortCode = m[1];\n  }\n  const rawUrl = p.url || (shortCode ? `https://www.instagram.com/${isVideo ? \"reel\" : \"p\"}/${shortCode}/` : \"\");\n  const igUrl = normalizeIgUrl(rawUrl, isVideo);\n  if (!igUrl || !shortCode) continue;\n  if (existingSet.has(shortCode) || seenCodes.has(shortCode)) continue;\n  seenCodes.add(shortCode);\n\n  const fullCaption = String(p.caption || \"\").replace(/\\s+/g, \" \").trim();\n  const lowerCap = fullCaption.toLowerCase();\n\n  // 3. Junk Caption Pre-Filter (GLOBAL_HASHTAG only)\n  if (discoverySource === \"GLOBAL_HASHTAG\") {\n    if (mode === \"AI_VIDEO\") {\n      const hasJunk = AI_JUNK_TERMS.some((t) => lowerCap.includes(t));\n      const hasBrandOverride = AI_BRAND_OVERRIDE_TERMS.some((t) => lowerCap.includes(t));\n      if (hasJunk && !hasBrandOverride) continue;\n    } else if (mode === \"POSTER\") {\n      const hasJunk = POSTER_JUNK_TERMS.some((t) => lowerCap.includes(t));\n      if (hasJunk) continue;\n    }\n  }\n\n  const erPercent = views > 0 ? Number((((likes + comments) / views) * 100).toFixed(2)) : 0;\n  const handleRaw = String(p.ownerUsername || p.username || p.author || targetHandle || \"unknown\").trim();\n  const creatorHandle = handleRaw.startsWith(\"@\") ? handleRaw : `@${handleRaw}`;\n  const displayUrl = String(p.displayUrl || p.thumbnailUrl || (Array.isArray(p.images) ? p.images[0] : \"\") || \"\").trim();\n  const caption = fullCaption.slice(0, 240);\n\n  let postedDate = \"\";\n  let postedMs = 0;\n  const rawTs = p.timestamp || p.takenAtTimestamp || p.postedAt || \"\";\n  if (rawTs) {\n    const dt = typeof rawTs === \"number\"\n      ? new Date(rawTs > 1e12 ? rawTs : rawTs * 1000)\n      : new Date(rawTs);\n    if (!Number.isNaN(dt.getTime())) {\n      postedMs = dt.getTime();\n      postedDate = dt.toISOString().slice(0, 10);\n    }\n  }\n\n  const isRecent = postedMs > 0 ? (nowMs - postedMs) <= window120DaysMs : false;\n  const recencyMultiplier = isRecent ? 1.35 : 1.0;\n\n  let score = 0;\n  if (mode === \"POSTER\") {\n    score = (likes + comments * 4) * recencyMultiplier;\n  } else {\n    score = ((Math.log10(views + 10) * 25) + (Math.log10(likes + 10) * 15) + (erPercent * 8)) * recencyMultiplier;\n  }\n\n  eligible.push({\n    Creator_Handle: creatorHandle,\n    Instagram_URL: igUrl,\n    Views: views,\n    Likes: likes,\n    Comments: comments,\n    ER_Percent: erPercent,\n    Posted_Date: postedDate,\n    Caption: caption,\n    displayUrl,\n    _isRecent: isRecent,\n    _score: score\n  });\n}\n\nlet passing = [];\nlet floorUsed = \"PROFILE\";\n\nif (discoverySource === \"PROFILE\") {\n  passing = eligible;\n} else if (mode === \"AI_VIDEO\") {\n  // Keep AI_VIDEO floor untouched\n  floorUsed = \"AI_VIDEO_PRIMARY\";\n  passing = eligible.filter((x) => x.Views >= 10000 || x.Likes >= 400);\n} else if (mode === \"POSTER\") {\n  const primaryMinLikes = rawKeyword ? 80 : 200;\n  const fallbackMinLikes = rawKeyword ? 25 : 50;\n  passing = eligible.filter((x) => x.Likes >= primaryMinLikes);\n  floorUsed = `POSTER_PRIMARY_${primaryMinLikes}`;\n  if (passing.length === 0) {\n    passing = eligible.filter((x) => x.Likes >= fallbackMinLikes);\n    floorUsed = `POSTER_FALLBACK_${fallbackMinLikes}`;\n  }\n} else if (mode === \"REEL\") {\n  passing = eligible.filter((x) => x.Views >= 10000 || x.Likes >= 500);\n  floorUsed = \"REEL_PRIMARY_10K_OR_500\";\n  if (passing.length === 0) {\n    passing = eligible.filter((x) => x.Views >= 2000 || x.Likes >= 100);\n    floorUsed = \"REEL_FALLBACK_2K_OR_100\";\n  }\n}\n\nconst recentItems = passing.filter((x) => x._isRecent).sort((a, b) => b._score - a._score);\nconst olderItems = passing.filter((x) => !x._isRecent).sort((a, b) => b._score - a._score);\n\nlet finalists = recentItems.slice(0, finalistCap);\nif (finalists.length < finalistCap) {\n  finalists = finalists.concat(olderItems.slice(0, finalistCap - finalists.length));\n}\n\nconst summaryForGemini = finalists\n  .map((it, idx) =>\n    `${idx + 1}. URL: ${it.Instagram_URL} | Handle: ${it.Creator_Handle} | Views: ${it.Views} | Likes: ${it.Likes} | Comments: ${it.Comments} | ER%: ${it.ER_Percent}% | Date: ${it.Posted_Date || \"N/A\"} | Caption: ${it.Caption || \"N/A\"}`\n  )\n  .join(\"\\n\");\n\nconst emptyReason = finalists.length === 0\n  ? (discoverySource === \"PROFILE\"\n    ? `No new matching ${mode} posts were found on @${targetHandle} (or all recent posts were already saved).`\n    : \"No high-reach commercial items passed the Virality Floor for this query. Try running again (hashtags rotate automatically) or switching location/keyword.\")\n  : \"\";\n\nreturn [{\n  json: {\n    mode,\n    discoverySource,\n    targetHandle,\n    keyword: effectiveKeyword,\n    rawKeyword,\n    effectiveKeyword,\n    location,\n    query: meta.query || `${mode} | ${effectiveKeyword}`,\n    maxItems,\n    floorUsed,\n    finalistCount: finalists.length,\n    finalists,\n    summaryForGemini,\n    emptyReason\n  }\n}];"
+      },
+      "id": "f94c3de2-82f9-4cc7-90d7-a791c40cffbb",
+      "name": "Strict Media-Type Filter, Pre-Filter & Smart Virality Floor",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1408,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.finalistCount }}",
+              "operator": {
+                "operation": "gt",
+                "type": "number"
+              },
+              "rightValue": 0
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          }
+        },
+        "options": {}
+      },
+      "id": "c1b9507f-3fc8-441f-9417-2296c677dae1",
+      "name": "Has Finalists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2240,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first()?.json || {};\nconst mode = data.mode || \"REEL\";\nconst discoverySource = data.discoverySource || \"GLOBAL_HASHTAG\";\nconst effectiveKeyword = data.effectiveKeyword || data.keyword || \"\";\nconst location = data.location || \"AUTO\";\nconst maxItems = Number(data.maxItems || 3);\nconst finalists = Array.isArray(data.finalists) ? data.finalists : [];\nconst topForVision = finalists.slice(0, 6);\n\nconst branchRules = discoverySource === \"PROFILE\"\n  ? [\n      `DISCOVERY MODE: SPECIFIC BRAND PROFILE (user explicitly chose this brand page).`,\n      `- Keep up to ${maxItems} of the strongest, top-performing posts matching mode \"${mode}\".`,\n      `- Do NOT reject them just because of strict ad-gate rules; still assign an honest 1-10 \"commercialScore\" and crisp hook analysis.`\n    ]\n  : [\n      `DISCOVERY MODE: GLOBAL COMMERCIAL HASHTAGS (STRICT COMMERCIAL GATE — commercialScore >= 7 required).`,\n      `- If Mode is AI_VIDEO: keep ONLY real commercial/product/brand AI ads (e.g., AI product commercial, creative brand ad, in-feed AI ad). STRICTLY REJECT (keep: false): generic AI-labeled clips, sci-fi shorts without a brand/product, tutorials, tool demos, AI news, or memes.`,\n      `- If Mode is POSTER: keep ONLY real social media promotional posters for products/services (commercial layout, offer/headline, brand marketing look). STRICTLY REJECT (keep: false): gallery/abstract art, movie/event flyers, plain quotes, or memes.`,\n      `- If Mode is REEL: keep high-craft, scroll-stopping reels matching the user's keyword.`\n    ];\n\nconst promptText = [\n  `You are the strict commercial advertising & visual quality gate for Bidhayathu Noor (Kerala Nikah & wedding dry fruit return gift pouches).`,\n  `Mode: \"${mode}\" | Discovery: \"${discoverySource}\" | Query: \"${effectiveKeyword}\" | Location: \"${location}\" | Max items to keep: ${maxItems}.`,\n  ``,\n  `FINALIST METADATA:`,\n  data.summaryForGemini || \"\",\n  ``,\n  ...branchRules,\n  ``,\n  `SCORING & OUTPUT RULES:`,\n  `1. Score every finalist \"commercialScore\" (integer 1 to 10).`,\n  `2. Cap kept items (\"keep\": true) at ${maxItems}.`,\n  `3. For each kept item, write a 1-line \"shortHookNote\" (max 18 words, MUST include \"[Score X/10]\" e.g. \"[Score 9/10] ...\") explaining the hook.`,\n  `4. Write 1 crisp \"shortStrategy\" (3-4 short bullets, strictly under 120 words total) tailored for Bidhayathu Noor (Kerala Nikah & wedding dry fruit return gift pouches). STRICTLY NO video scripts.`,\n  `5. Return STRICT valid JSON only with NO markdown fences:`,\n  `{ \"items\": [ { \"url\": \"...\", \"commercialScore\": 8, \"keep\": true, \"shortHookNote\": \"[Score 8/10] ...\" } ], \"shortStrategy\": \"...\" }`\n].join(\"\\n\");\n\nconst parts = [{ text: promptText }];\n\nfor (let i = 0; i < topForVision.length; i++) {\n  const item = topForVision[i];\n  if (!item.displayUrl) continue;\n  try {\n    const resp = await this.helpers.httpRequest({\n      method: \"GET\",\n      url: item.displayUrl,\n      encoding: \"arraybuffer\",\n      timeout: 5000\n    });\n    const buf = Buffer.isBuffer(resp) ? resp : Buffer.from(resp);\n    if (buf.length > 0 && buf.length < 4 * 1024 * 1024) {\n      parts.push({ text: `Thumbnail/Poster for Finalist #${i + 1} (${item.Instagram_URL}):` });\n      parts.push({\n        inlineData: {\n          mimeType: \"image/jpeg\",\n          data: buf.toString(\"base64\")\n        }\n      });\n    }\n  } catch (_) {\n    // Expired CDN or timeout: safely fall back to caption + metrics\n  }\n}\n\nreturn [{\n  json: {\n    ...data,\n    geminiRequestBody: {\n      contents: [{ role: \"user\", parts }],\n      generationConfig: {\n        responseMimeType: \"application/json\",\n        temperature: 0.3\n      }\n    }\n  }\n}];"
+      },
+      "id": "8cce50ff-da06-485d-bc24-8906ce822e60",
+      "name": "Fetch Finalist Thumbnails & Build Gemini Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2464,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.geminiRequestBody }}",
+        "options": {}
+      },
+      "id": "3e720b13-494d-44d9-b092-e270e33356d7",
+      "name": "Gemini Commercial Brand Gate & Short Strategy",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2688,
+        0
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "googlePalmApi": {
+          "id": "Am6dfB3zC1TRAKVn",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rankedMeta = $(\"Strict Media-Type Filter, Pre-Filter & Smart Virality Floor\").first()?.json || {};\nconst mode = rankedMeta.mode || \"REEL\";\nconst discoverySource = rankedMeta.discoverySource || \"GLOBAL_HASHTAG\";\nconst keyword = rankedMeta.effectiveKeyword || rankedMeta.keyword || \"\";\nconst location = rankedMeta.location || \"AUTO\";\nconst query = rankedMeta.query || `${mode} | ${keyword}`;\nconst maxItems = Number(rankedMeta.maxItems || 3);\nconst finalists = Array.isArray(rankedMeta.finalists) ? rankedMeta.finalists : [];\nconst today = new Date().toISOString().slice(0, 10);\n\nconst aiItem = $input.first()?.json || {};\nlet rawText =\n  aiItem.candidates?.[0]?.content?.parts?.[0]?.text ||\n  aiItem.text ||\n  aiItem.content?.parts?.[0]?.text ||\n  aiItem.output ||\n  \"\";\n\nif (typeof rawText !== \"string\") {\n  rawText = JSON.stringify(rawText);\n}\n\nlet cleaned = rawText\n  .replace(/^\\s*```(?:json)?\\s*/i, \"\")\n  .replace(/\\s*```\\s*$/i, \"\")\n  .trim();\n\ncleaned = cleaned\n  .replace(/\\\\(?![\\\\\"\\/bfnrtu])/g, \"\\\\n\")\n  .replace(/,\\s*([}\\]])/g, \"$1\");\n\nlet parsed = null;\ntry {\n  parsed = JSON.parse(cleaned);\n} catch (e) {\n  const match = cleaned.match(/\\{[\\s\\S]*\\}/);\n  if (match) {\n    try {\n      parsed = JSON.parse(match[0]);\n    } catch (_) {\n      parsed = null;\n    }\n  }\n}\n\nconst aiItemsMap = new Map();\nif (parsed && Array.isArray(parsed.items)) {\n  for (const it of parsed.items) {\n    if (it && it.url) {\n      aiItemsMap.set(String(it.url).trim(), it);\n    }\n  }\n}\n\nconst finalRows = [];\nfor (const item of finalists) {\n  const aiInfo = aiItemsMap.get(item.Instagram_URL);\n  const score = Number(aiInfo?.commercialScore ?? aiInfo?.visualScore ?? (discoverySource === \"PROFILE\" ? 7 : 0));\n\n  if (discoverySource === \"GLOBAL_HASHTAG\") {\n    if (!aiInfo || aiInfo.keep !== true || score < 7) continue;\n  } else {\n    if (aiInfo && aiInfo.keep === false && finalists.length > maxItems) continue;\n  }\n\n  let rawNote = typeof aiInfo?.shortHookNote === \"string\" && aiInfo.shortHookNote.trim()\n    ? aiInfo.shortHookNote.trim()\n    : `Strong visual hook and high engagement.`;\n  if (!/\\[Score\\s*\\d+\\/10\\]/i.test(rawNote)) {\n    rawNote = `[Score ${score}/10] ${rawNote.replace(/^\\[(?:Ad\\s+)?Score\\s*\\d+\\/10\\]\\s*/i, \"\")}`;\n  }\n  const shortHookNote = rawNote.split(/\\s+/).slice(0, 18).join(\" \");\n\n  finalRows.push({\n    Date: today,\n    Mode: mode,\n    Keyword: keyword,\n    Creator_Handle: item.Creator_Handle,\n    Instagram_URL: item.Instagram_URL,\n    Views: item.Views,\n    Likes: item.Likes,\n    Comments: item.Comments,\n    ER_Percent: item.ER_Percent,\n    Posted_Date: item.Posted_Date,\n    Short_Hook_Note: shortHookNote\n  });\n\n  if (finalRows.length >= maxItems) break;\n}\n\nif (finalRows.length === 0) {\n  return [{\n    json: {\n      _noRows: true,\n      _discoverySource: discoverySource,\n      _location: location,\n      _effectiveKeyword: keyword,\n      _strategyRow: {\n        Date: today,\n        Type: mode,\n        Query: keyword,\n        New_Items_Count: 0,\n        Short_Strategy: \"Items passed the reach floor, but all were filtered out because they were not genuine brand commercial ads/posters (Score >= 7/10). Try running again or switching location/keyword.\"\n      }\n    }\n  }];\n}\n\nlet shortStrategy = \"\";\nif (parsed && typeof parsed.shortStrategy === \"string\" && parsed.shortStrategy.trim()) {\n  shortStrategy = parsed.shortStrategy.trim();\n} else if (cleaned) {\n  shortStrategy = cleaned.slice(0, 800);\n} else {\n  shortStrategy = \"High-craft commercial ad references saved for Bidhayathu Noor.\";\n}\n\nconst strategyRow = {\n  Date: today,\n  Type: mode,\n  Query: query,\n  New_Items_Count: finalRows.length,\n  Short_Strategy: shortStrategy\n};\n\nreturn finalRows.map((row) => ({\n  json: {\n    ...row,\n    _noRows: false,\n    _discoverySource: discoverySource,\n    _location: location,\n    _effectiveKeyword: keyword,\n    _strategyRow: strategyRow\n  }\n}));"
+      },
+      "id": "fc27a608-9790-4305-b384-8ea38c0b8260",
+      "name": "Defensive JSON Parser & Format 11 Columns",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2912,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json._noRows }}",
+              "operator": {
+                "operation": "false",
+                "singleValue": true,
+                "type": "boolean"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          }
+        },
+        "options": {}
+      },
+      "id": "b14138d7-bea1-4f7b-a348-d4e128100f1c",
+      "name": "Passed Visual Quality Gate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3136,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM",
+          "mode": "list",
+          "cachedResultName": "Bidhayathu Noor AI Studio",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": 1003,
+          "cachedResultName": "Studio_Content",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit#gid=1003"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "Instagram_URL"
+          ],
+          "value": {
+            "Date": "={{ $json.Date }}",
+            "Mode": "={{ $json.Mode }}",
+            "Keyword": "={{ $json.Keyword }}",
+            "Creator_Handle": "={{ $json.Creator_Handle }}",
+            "Instagram_URL": "={{ $json.Instagram_URL }}",
+            "Views": "={{ $json.Views }}",
+            "Likes": "={{ $json.Likes }}",
+            "Comments": "={{ $json.Comments }}",
+            "ER_Percent": "={{ $json.ER_Percent }}",
+            "Posted_Date": "={{ $json.Posted_Date }}",
+            "Short_Hook_Note": "={{ $json.Short_Hook_Note }}"
+          },
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Mode",
+              "displayName": "Mode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Keyword",
+              "displayName": "Keyword",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Creator_Handle",
+              "displayName": "Creator_Handle",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Instagram_URL",
+              "displayName": "Instagram_URL",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Views",
+              "displayName": "Views",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Likes",
+              "displayName": "Likes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Comments",
+              "displayName": "Comments",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "ER_Percent",
+              "displayName": "ER_Percent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Posted_Date",
+              "displayName": "Posted_Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Short_Hook_Note",
+              "displayName": "Short_Hook_Note",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "063af355-73ca-4ecb-b841-b550e5e9ee77",
+      "name": "Save to Studio_Content",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3360,
+        -64
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "fNAyQLXtcAbs1zcG",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM",
+          "mode": "list",
+          "cachedResultName": "Bidhayathu Noor AI Studio",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": 1004,
+          "cachedResultName": "Studio_Strategy",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1j7pK6rdKrIN_jBpPh7CO-KZmPNEGzoTMb7xJZNjJONM/edit#gid=1004"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date": "={{ $(\"Defensive JSON Parser & Format 11 Columns\").first().json._strategyRow.Date }}",
+            "Type": "={{ $(\"Defensive JSON Parser & Format 11 Columns\").first().json._strategyRow.Type }}",
+            "Query": "={{ $(\"Defensive JSON Parser & Format 11 Columns\").first().json._strategyRow.Query }}",
+            "New_Items_Count": "={{ $(\"Defensive JSON Parser & Format 11 Columns\").first().json._strategyRow.New_Items_Count }}",
+            "Short_Strategy": "={{ $(\"Defensive JSON Parser & Format 11 Columns\").first().json._strategyRow.Short_Strategy }}"
+          },
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Type",
+              "displayName": "Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Query",
+              "displayName": "Query",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "New_Items_Count",
+              "displayName": "New_Items_Count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Short_Strategy",
+              "displayName": "Short_Strategy",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "81e5a36e-d974-4288-81e4-3f40425efdd9",
+      "name": "Save to Studio_Strategy",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3584,
+        -64
+      ],
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "fNAyQLXtcAbs1zcG",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "https://YOUR_FIREBASE_STATUS_ENDPOINT/studio_status/content.json",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ room: \"content\", status: \"done\", newCount: $(\"Defensive JSON Parser & Format 11 Columns\").first().json._strategyRow.New_Items_Count, updatedAt: $now.toISO() }) }}",
+        "options": {}
+      },
+      "id": "3a052975-e35e-449a-b83c-31847a88cb39",
+      "name": "Optional Firebase Room Glow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3808,
+        -64
+      ],
+      "executeOnce": true,
+      "disabled": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const formatted = $(\"Defensive JSON Parser & Format 11 Columns\").all();\nconst firstRow = formatted[0]?.json || {};\nconst strategyRow = firstRow._strategyRow || {};\nconst items = formatted\n  .map((i) => i.json || {})\n  .filter((r) => !r._noRows && r.Instagram_URL)\n  .map(({ _noRows, _discoverySource, _location, _effectiveKeyword, _strategyRow, ...clean }) => clean);\n\nreturn [{\n  json: {\n    status: \"ok\",\n    room: \"content\",\n    mode: strategyRow.Type || \"REEL\",\n    discoverySource: firstRow._discoverySource || \"GLOBAL_HASHTAG\",\n    query: firstRow._effectiveKeyword || strategyRow.Query || \"\",\n    location: firstRow._location || \"AUTO\",\n    newCount: Number(strategyRow.New_Items_Count || items.length),\n    items,\n    shortStrategy: strategyRow.Short_Strategy || \"\"\n  }\n}];"
+      },
+      "id": "e71d6ca4-a4bc-4f57-8f90-08f4c1541ea7",
+      "name": "Return Studio-B Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4032,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $(\"Validate Auth & Route Dual-Mode Plan\").first()?.json || {};\nconst current = $input.first()?.json || {};\nconst reason = String(current.emptyReason || \"No high-reach commercial items passed the filter for this query. Try running again or switching location/keyword.\");\n\nreturn [{\n  json: {\n    status: \"ok\",\n    room: \"content\",\n    mode: meta.mode || \"REEL\",\n    discoverySource: meta.discoverySource || \"GLOBAL_HASHTAG\",\n    query: meta.effectiveKeyword || meta.query || \"\",\n    location: meta.location || \"AUTO\",\n    newCount: 0,\n    items: [],\n    shortStrategy: reason\n  }\n}];"
+      },
+      "id": "d9487c08-2806-4376-83b0-44fb15b9177d",
+      "name": "Return Empty Studio-B Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2528,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/apify~instagram-hashtag-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ hashtags: $(\"Validate Auth & Route Dual-Mode Plan\").first().json.hashtagSlugs, resultsLimit: 30 }) }}",
+        "options": {}
+      },
+      "id": "a17976b5-53dc-4554-bccd-c69cdbd35ba2",
+      "name": "Apify Global Hashtag Scraper",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1152,
+        240
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "8toNXD59fFAir1CD",
+          "name": "n8n bidhayathu noor"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Studio Content Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Auth & Route Dual-Mode Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Authorized?": {
+      "main": [
+        [
+          {
+            "node": "Read Existing Content URLs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sub-Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Validate Auth & Route Dual-Mode Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Finalist Thumbnails & Build Gemini Payload": {
+      "main": [
+        [
+          {
+            "node": "Gemini Commercial Brand Gate & Short Strategy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Defensive JSON Parser & Format 11 Columns": {
+      "main": [
+        [
+          {
+            "node": "Passed Visual Quality Gate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Passed Visual Quality Gate?": {
+      "main": [
+        [
+          {
+            "node": "Save to Studio_Content",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Studio-B Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Studio_Content": {
+      "main": [
+        [
+          {
+            "node": "Save to Studio_Strategy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Studio_Strategy": {
+      "main": [
+        [
+          {
+            "node": "Optional Firebase Room Glow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Optional Firebase Room Glow": {
+      "main": [
+        [
+          {
+            "node": "Return Studio-B Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Auth & Route Dual-Mode Plan": {
+      "main": [
+        [
+          {
+            "node": "Authorized?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GLOBAL_HASHTAG vs PROFILE": {
+      "main": [
+        [
+          {
+            "node": "Apify Brand Profile Scraper",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Apify Global Hashtag Scraper",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apify Brand Profile Scraper": {
+      "main": [
+        [
+          {
+            "node": "Strict Media-Type Filter, Pre-Filter & Smart Virality Floor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apify Global Hashtag Scraper": {
+      "main": [
+        [
+          {
+            "node": "Strict Media-Type Filter, Pre-Filter & Smart Virality Floor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Strict Media-Type Filter, Pre-Filter & Smart Virality Floor": {
+      "main": [
+        [
+          {
+            "node": "Has Finalists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Finalists?": {
+      "main": [
+        [
+          {
+            "node": "Fetch Finalist Thumbnails & Build Gemini Payload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Empty Studio-B Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Commercial Brand Gate & Short Strategy": {
+      "main": [
+        [
+          {
+            "node": "Defensive JSON Parser & Format 11 Columns",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Existing Content URLs": {
+      "main": [
+        [
+          {
+            "node": "GLOBAL_HASHTAG vs PROFILE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "binaryMode": "separate"
+  },
+  "versionId": "9c4682e0-7102-466b-a232-eb33b0b4d560",
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "id": "RmLpCVy9xQpzENCQ",
+  "tags": []
+}

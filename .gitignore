@@ -1,0 +1,17 @@
+node_modules/
+.next/
+out/
+.env
+.env.local
+.env.*.local
+.vercel
+*.tsbuildinfo
+next-env.d.ts
+
+# Google Service Account / credential keys
+*service-account*.json
+*service_account*.json
+*credentials*.json
+*-firebase-adminsdk-*.json
+*.pem
+*.key
