@@ -1531,7 +1531,7 @@ export default function Studio3DScene({
     const botColorScanAds = new THREE.Color("#f59e0b");
     const botColorScanViral = new THREE.Color("#2dd4bf");
     const botColorScanControl = new THREE.Color("#e5c589");
-    const botColorComplete = new THREE.Color("#34d399");
+    const botColorComplete = new THREE.Color("#22c55e");
     const getRoomHoverPos = (rid: ActiveRoomId) =>
       rid === "ads" ? botPosAds : rid === "viral" ? botPosViral : botPosControl;
     const getRoomScanColor = (rid: ActiveRoomId) =>
@@ -1640,14 +1640,20 @@ export default function Studio3DScene({
     let rafId = 0;
     let isDisposed = false;
     const clock = new THREE.Clock();
+    let elapsedTime = 0;
     const projVec = new THREE.Vector3();
 
     const animate = () => {
       if (isDisposed) return;
       rafId = window.requestAnimationFrame(animate);
-      if (document.hidden) return;
+      if (document.hidden) {
+        clock.getDelta();
+        return;
+      }
 
-      const t = clock.getElapsedTime();
+      const dt = Math.min(clock.getDelta(), 0.05);
+      elapsedTime += dt;
+      const t = elapsedTime;
 
       // Smooth camera lerp tween
       if (tweenTargetPosRef.current && tweenTargetLookRef.current) {
@@ -1772,6 +1778,10 @@ export default function Studio3DScene({
       // ─── Autonomous Flying AI Inspector Robot (Live Scan + Patrol) ─
       const activeScanRoom = scanningRoomRef.current;
       const completedRoom = justCompletedRoomRef.current;
+      const fastFlightLerp = 1 - Math.exp(-5.5 * dt);
+      const steadyLerp = 1 - Math.exp(-4.0 * dt);
+      const trackPatrolLerp = 1 - Math.exp(-9.0 * dt);
+
       let isInspecting = false;
       let isActiveScanning = false;
       let isCelebrating = false;
@@ -1780,45 +1790,45 @@ export default function Studio3DScene({
       let extraBobY = 0;
 
       if (activeScanRoom) {
-        // Override patrol: glide smoothly & safely above partitions straight to target room
+        // Override patrol: immediately fly briskly & safely above partitions to target room
         const dest = getRoomHoverPos(activeScanRoom);
         const dx = dest.x - botCurrPos.x;
         const dz = dest.z - botCurrPos.z;
         const horizDist = Math.hypot(dx, dz);
 
-        if (horizDist > 0.22) {
+        if (horizDist > 0.24) {
           // Elevate smoothly above 2.55m glass partitions while crossing between rooms
-          const needsClearance = Math.abs(dx) > 1.0;
-          const desiredY = needsClearance ? 3.02 : dest.y;
+          const needsClearance = Math.abs(dx) > 0.85;
+          const desiredY = needsClearance ? 3.04 : dest.y;
           botTargetPos.set(dest.x, desiredY, dest.z);
-          botCurrPos.lerp(botTargetPos, 0.065);
+          botCurrPos.lerp(botTargetPos, fastFlightLerp);
         } else {
           // Actively scanning inside target room with subtle orbit sweep
           isActiveScanning = true;
           isInspecting = true;
           inspectLocalT = t;
           botTargetPos.set(
-            dest.x + Math.sin(t * 1.1) * 0.28,
+            dest.x + Math.sin(t * 1.15) * 0.28,
             dest.y,
-            dest.z + Math.cos(t * 0.9) * 0.2
+            dest.z + Math.cos(t * 0.95) * 0.2
           );
-          botCurrPos.lerp(botTargetPos, 0.08);
-          targetYaw = Math.sin(t * 1.25) * 1.85;
+          botCurrPos.lerp(botTargetPos, steadyLerp);
+          targetYaw = Math.sin(t * 1.3) * 1.85;
         }
       } else if (completedRoom) {
-        // Happy upward hover-bob + bright emerald completion pulse (~2.5s)
+        // Unmistakable bright green completion flash + happy upward hover-bob (~2.8s)
         isCelebrating = true;
         const dest = getRoomHoverPos(completedRoom);
-        botCurrPos.lerp(dest, 0.1);
+        botCurrPos.lerp(dest, fastFlightLerp);
         const elapsedDone = Math.max(
           0,
           (performance.now() - completedStartedAtRef.current) / 1000
         );
-        const bounce = Math.sin(Math.min(elapsedDone * 4.5, Math.PI * 2)) * 0.22;
-        extraBobY = Math.max(0, bounce) + Math.exp(-elapsedDone * 1.2) * 0.14;
-        targetYaw = botChassisGroup.rotation.y + 0.12;
+        const bounce = Math.sin(Math.min(elapsedDone * 5.0, Math.PI * 2)) * 0.28;
+        extraBobY = Math.max(0, bounce) + Math.exp(-elapsedDone * 1.1) * 0.16;
+        targetYaw = botChassisGroup.rotation.y + 0.14;
       } else {
-        // Normal 19.2s patrol loop across all 3 rooms
+        // Guaranteed smooth return to normal 19.2s patrol loop across all 3 rooms
         const cycle = t % 19.2;
         if (cycle < 3.0) {
           isInspecting = true;
@@ -1857,14 +1867,15 @@ export default function Studio3DScene({
             u
           );
         }
-        // Smooth blend from any prior scan/celebration position back onto patrol curve
+
+        // Smooth blend from current position back onto patrol curve (clearing partitions)
         const jumpDist = botCurrPos.distanceTo(botTargetPos);
-        if (jumpDist > 0.35) {
-          const needsClearance = Math.abs(botTargetPos.x - botCurrPos.x) > 1.0;
-          if (needsClearance) botTargetPos.y = Math.max(botTargetPos.y, 2.98);
-          botCurrPos.lerp(botTargetPos, 0.06);
+        if (jumpDist > 0.3) {
+          const needsClearance = Math.abs(botTargetPos.x - botCurrPos.x) > 0.85;
+          if (needsClearance) botTargetPos.y = Math.max(botTargetPos.y, 3.0);
+          botCurrPos.lerp(botTargetPos, steadyLerp);
         } else {
-          botCurrPos.lerp(botTargetPos, 0.18);
+          botCurrPos.lerp(botTargetPos, trackPatrolLerp);
         }
       }
 
@@ -1890,23 +1901,23 @@ export default function Studio3DScene({
       botChassisGroup.rotation.y = lerpAngle(
         botChassisGroup.rotation.y,
         targetYaw,
-        isCelebrating ? 0.16 : 0.09
+        isCelebrating ? 0.18 : 0.11
       );
 
       const targetPitch = isCelebrating
-        ? -0.14
+        ? -0.16
         : isInspecting
           ? 0.16
-          : Math.min(horizSpeed * 4.8, 0.3);
+          : Math.min(horizSpeed * 5.0, 0.32);
       const targetRoll = isInspecting
         ? Math.sin(t * 2.2) * 0.045
-        : Math.max(-0.24, Math.min(0.24, -velX * 2.6));
+        : Math.max(-0.26, Math.min(0.26, -velX * 2.8));
       botChassisGroup.rotation.x +=
-        (targetPitch - botChassisGroup.rotation.x) * 0.1;
+        (targetPitch - botChassisGroup.rotation.x) * 0.12;
       botChassisGroup.rotation.z +=
-        (targetRoll - botChassisGroup.rotation.z) * 0.1;
+        (targetRoll - botChassisGroup.rotation.z) * 0.12;
 
-      // Dynamic color accents (eyes, halo, scan cone & radar ring)
+      // Dynamic color accents (eyes, halo, underside glow, scan cone & radar ring)
       const desiredEyeColor = isCelebrating
         ? botColorComplete
         : activeScanRoom
@@ -1918,35 +1929,50 @@ export default function Studio3DScene({
           ? getRoomScanColor(activeScanRoom)
           : botColorDefaultHalo;
 
-      matBotEyeCyan.emissive.lerp(desiredEyeColor, 0.12);
-      matBotEyeCyan.color.lerp(desiredEyeColor, 0.12);
-      matBotHalo.emissive.lerp(desiredHaloColor, 0.12);
+      const colorLerp = isCelebrating ? 0.35 : 0.14;
+      matBotEyeCyan.emissive.lerp(desiredEyeColor, colorLerp);
+      matBotEyeCyan.color.lerp(desiredEyeColor, colorLerp);
+      matBotEyeCyan.emissiveIntensity +=
+        ((isCelebrating ? 3.6 : activeScanRoom ? 2.8 : 2.2) -
+          matBotEyeCyan.emissiveIntensity) *
+        0.18;
+
+      matBotHalo.emissive.lerp(desiredHaloColor, colorLerp);
+      matBotHalo.color.lerp(desiredHaloColor, colorLerp);
       matBotHalo.emissiveIntensity +=
-        ((activeScanRoom || isCelebrating ? 1.55 : 0.35) -
+        ((isCelebrating ? 2.8 : activeScanRoom ? 1.65 : 0.35) -
           matBotHalo.emissiveIntensity) *
-        0.1;
-      matBotScanCone.color.lerp(desiredEyeColor, 0.14);
-      matBotScanRing.color.lerp(desiredEyeColor, 0.14);
+        0.16;
+
+      matBotScanCone.color.lerp(desiredEyeColor, 0.18);
+      matBotScanRing.color.lerp(desiredEyeColor, 0.25);
 
       // Hover glow & inspection scan cone/ring pulse
-      const hoverPulse = 0.85 + 0.15 * Math.sin(t * (activeScanRoom ? 7.5 : 5.0));
-      botHoverRing.scale.set(hoverPulse, hoverPulse, 1);
+      const hoverPulse =
+        0.85 +
+        0.15 * Math.sin(t * (isCelebrating ? 9.0 : activeScanRoom ? 7.5 : 5.0));
+      botHoverRing.scale.set(
+        isCelebrating ? hoverPulse * 1.25 : hoverPulse,
+        isCelebrating ? hoverPulse * 1.25 : hoverPulse,
+        1
+      );
 
       if (isActiveScanning) {
         const scanWave = (t * 1.15) % 1;
         matBotScanCone.opacity = 0.18 + Math.sin(t * 3.5) * 0.04;
-        matBotScanRing.opacity = (1 - scanWave) * 0.82;
+        matBotScanRing.opacity = (1 - scanWave) * 0.85;
         botScanRing.position.y = -0.24 - scanWave * 1.05;
         const rScale = 0.65 + scanWave * 1.45;
         botScanRing.scale.set(rScale, rScale, 1);
       } else if (isCelebrating) {
-        matBotScanCone.opacity *= 0.72;
+        // Hide scan cone immediately; expand bright unmistakable emerald pulse ring
+        matBotScanCone.opacity = 0;
         const doneElapsed =
           (performance.now() - completedStartedAtRef.current) / 1000;
-        const ringWave = (doneElapsed * 0.9) % 1;
-        matBotScanRing.opacity = (1 - ringWave) * 0.9;
-        botScanRing.position.y = -0.28;
-        const rScale = 0.8 + ringWave * 2.2;
+        const ringWave = (doneElapsed * 1.1) % 1;
+        matBotScanRing.opacity = (1 - ringWave) * 0.96;
+        botScanRing.position.y = -0.18;
+        const rScale = 0.95 + ringWave * 2.55;
         botScanRing.scale.set(rScale, rScale, 1);
       } else if (isInspecting) {
         const scanWave = (inspectLocalT * 0.9) % 1;
@@ -1957,8 +1983,8 @@ export default function Studio3DScene({
         const rScale = 0.65 + scanWave * 1.15;
         botScanRing.scale.set(rScale, rScale, 1);
       } else {
-        matBotScanCone.opacity *= 0.82;
-        matBotScanRing.opacity *= 0.82;
+        matBotScanCone.opacity *= 0.78;
+        matBotScanRing.opacity *= 0.78;
       }
 
       // Floor highlight state per room

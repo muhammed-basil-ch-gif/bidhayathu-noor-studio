@@ -43,31 +43,40 @@ interface ActiveScanState {
   label: string;
   startedAt: number;
   baselineCount: number;
-  baselineLatestKey: string;
+  baselineSignature: string;
 }
 
-function getRoomFingerprint(
+function buildRoomBaselineSignature(
   data: StudioOverviewResponse | null,
   room: ActiveRoomId
-): { count: number; latestKey: string } {
+): { count: number; signature: string } {
+  const stratCount = data?.counts.strategy ?? 0;
+  const firstStrat = data?.latestStrategies?.[0];
+  const stratSig = `${stratCount}:${firstStrat?.Date || ""}|${firstStrat?.Query || ""}`;
+
   if (room === "ads") {
-    const first = data?.latestAds?.[0];
+    const list = data?.latestAds || [];
+    const first = list[0];
+    const last = list[list.length - 1];
     return {
       count: data?.counts.ads ?? 0,
-      latestKey: `${first?.Ad_ID || ""}|${first?.Date || ""}`,
+      signature: `ads:${data?.counts.ads ?? 0}|${list.length}|${first?.Ad_ID || ""}|${first?.Date || ""}|${first?.Page_Name || ""}|${last?.Ad_ID || ""}|${stratSig}`,
     };
   }
   if (room === "viral") {
-    const first = data?.latestContent?.[0];
+    const list = data?.latestContent || [];
+    const first = list[0];
+    const last = list[list.length - 1];
     return {
       count: data?.counts.content ?? 0,
-      latestKey: `${first?.Instagram_URL || ""}|${first?.Date || ""}`,
+      signature: `viral:${data?.counts.content ?? 0}|${list.length}|${first?.Instagram_URL || ""}|${first?.Date || ""}|${first?.Creator_Handle || ""}|${last?.Instagram_URL || ""}|${stratSig}`,
     };
   }
-  const first = data?.latestStrategies?.[0];
+  const list = data?.latestStrategies || [];
+  const last = list[list.length - 1];
   return {
-    count: data?.counts.strategy ?? 0,
-    latestKey: `${first?.Date || ""}|${first?.Query || ""}`,
+    count: stratCount,
+    signature: `control:${stratSig}|${list.length}|${last?.Date || ""}|${last?.Query || ""}`,
   };
 }
 
@@ -312,12 +321,22 @@ export default function StudioDashboard({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [viewMode, activeRoom]);
 
+  // Dedicated 2800ms completion celebration timer (isolated from activeScan cleanup!)
+  useEffect(() => {
+    if (!justCompletedRoom) return;
+    const timer = window.setTimeout(() => {
+      setJustCompletedRoom(null);
+    }, 2800);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [justCompletedRoom]);
+
   // Smart Auto-Polling while a scan is active (every 10s, up to 120s max)
   useEffect(() => {
     if (!activeScan || !studioKey) return;
 
     let cancelled = false;
-    let completionTimer: number | null = null;
 
     const elapsedInterval = window.setInterval(() => {
       const elapsed = Math.floor((Date.now() - activeScan.startedAt) / 1000);
@@ -325,7 +344,7 @@ export default function StudioDashboard({
       if (elapsed >= 120) {
         setActiveScan(null);
         showToast(
-          "Scan still running in background — tap Refresh anytime.",
+          "Scan still running in background — check Telegram or Refresh shortly",
           "info"
         );
       }
@@ -334,7 +353,7 @@ export default function StudioDashboard({
     const pollInterval = window.setInterval(async () => {
       if (cancelled) return;
       try {
-        const res = await fetch("/api/studio/overview", {
+        const res = await fetch(`/api/studio/overview?_t=${Date.now()}`, {
           method: "GET",
           headers: { "x-studio-key": studioKey },
           cache: "no-store",
@@ -345,23 +364,12 @@ export default function StudioDashboard({
 
         setOverview(data);
 
-        const nextFp = getRoomFingerprint(data, activeScan.room);
-        const hasNewCount = nextFp.count > activeScan.baselineCount;
-        const hasNewLatest =
-          nextFp.latestKey !== "" &&
-          nextFp.latestKey !== "|" &&
-          nextFp.latestKey !== activeScan.baselineLatestKey;
-
-        if (hasNewCount || hasNewLatest) {
+        const nextSnap = buildRoomBaselineSignature(data, activeScan.room);
+        if (nextSnap.signature !== activeScan.baselineSignature) {
           const completedRoom = activeScan.room;
           setActiveScan(null);
           setJustCompletedRoom(completedRoom);
           showToast("New results synced!", "success");
-          completionTimer = window.setTimeout(() => {
-            setJustCompletedRoom((curr) =>
-              curr === completedRoom ? null : curr
-            );
-          }, 2600);
         }
       } catch {
         // Ignore transient poll errors; next tick retries
@@ -372,9 +380,6 @@ export default function StudioDashboard({
       cancelled = true;
       window.clearInterval(elapsedInterval);
       window.clearInterval(pollInterval);
-      if (completionTimer !== null) {
-        window.clearTimeout(completionTimer);
-      }
     };
   }, [activeScan, studioKey, showToast]);
 
@@ -425,7 +430,20 @@ export default function StudioDashboard({
   async function handleLaunchAdsSpy(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!studioKey) return;
+
+    // Optimistically dispatch the 3D robot immediately on button tap
+    const baseline = buildRoomBaselineSignature(overview, "ads");
+    setScanElapsedSec(0);
+    setJustCompletedRoom(null);
+    setActiveScan({
+      room: "ads",
+      label: "Ads War Room",
+      startedAt: Date.now(),
+      baselineCount: baseline.count,
+      baselineSignature: baseline.signature,
+    });
     setAdsSubmitting(true);
+
     try {
       const res = await fetch("/api/studio/trigger", {
         method: "POST",
@@ -442,24 +460,16 @@ export default function StudioDashboard({
       });
       const data = (await res.json()) as { ok: boolean; error?: string };
       if (!res.ok || !data.ok) {
+        setActiveScan(null);
         showToast(data.error || "Could not launch Ads Spy scan.", "error");
         return;
       }
-      const fp = getRoomFingerprint(overview, "ads");
-      setScanElapsedSec(0);
-      setJustCompletedRoom(null);
-      setActiveScan({
-        room: "ads",
-        label: "Ads War Room",
-        startedAt: Date.now(),
-        baselineCount: fp.count,
-        baselineLatestKey: fp.latestKey,
-      });
       showToast(
         "Scan started! Results arrive in Telegram & sync here in ~60s",
         "success"
       );
     } catch {
+      setActiveScan(null);
       showToast("Network error while launching Ads Spy.", "error");
     } finally {
       setAdsSubmitting(false);
@@ -480,7 +490,20 @@ export default function StudioDashboard({
     }
 
     const cleanKeyword = viralKeyword.trim();
+
+    // Optimistically dispatch the 3D robot immediately on button tap
+    const baseline = buildRoomBaselineSignature(overview, "viral");
+    setScanElapsedSec(0);
+    setJustCompletedRoom(null);
+    setActiveScan({
+      room: "viral",
+      label: "Viral Studio",
+      startedAt: Date.now(),
+      baselineCount: baseline.count,
+      baselineSignature: baseline.signature,
+    });
     setViralSubmitting(true);
+
     try {
       const res = await fetch("/api/studio/trigger", {
         method: "POST",
@@ -496,19 +519,10 @@ export default function StudioDashboard({
       });
       const data = (await res.json()) as { ok: boolean; error?: string };
       if (!res.ok || !data.ok) {
+        setActiveScan(null);
         showToast(data.error || "Could not launch viral scan.", "error");
         return;
       }
-      const fp = getRoomFingerprint(overview, "viral");
-      setScanElapsedSec(0);
-      setJustCompletedRoom(null);
-      setActiveScan({
-        room: "viral",
-        label: "Viral Studio",
-        startedAt: Date.now(),
-        baselineCount: fp.count,
-        baselineLatestKey: fp.latestKey,
-      });
       showToast(
         "Scan started! Results arrive in Telegram & sync here in ~60s",
         "success"
@@ -516,6 +530,7 @@ export default function StudioDashboard({
       setViralKeyword("");
       setViralHandle("");
     } catch {
+      setActiveScan(null);
       showToast("Network error while launching viral scan.", "error");
     } finally {
       setViralSubmitting(false);
