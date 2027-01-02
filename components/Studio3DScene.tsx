@@ -237,11 +237,6 @@ export default function Studio3DScene({
       roughness: 0.72,
       metalness: 0.04,
     });
-    const matWallExterior = new THREE.MeshStandardMaterial({
-      color: "#1c222d",
-      roughness: 0.85,
-      metalness: 0.08,
-    });
     const matWallInterior = new THREE.MeshStandardMaterial({
       color: "#252b36",
       roughness: 0.82,
@@ -251,8 +246,47 @@ export default function Studio3DScene({
       color: "#a8c5d9",
       transparent: true,
       opacity: 0.22,
-      roughness: 0.1,
-      metalness: 0.2,
+      roughness: 0.08,
+      metalness: 0.15,
+      depthWrite: false,
+    });
+    const matCurtainGlass = new THREE.MeshStandardMaterial({
+      color: "#b8d6ea",
+      transparent: true,
+      opacity: 0.2,
+      roughness: 0.08,
+      metalness: 0.15,
+      depthWrite: false,
+    });
+    const matBotPearl = new THREE.MeshStandardMaterial({
+      color: "#e8edf2",
+      roughness: 0.28,
+      metalness: 0.25,
+    });
+    const matBotVisor = new THREE.MeshStandardMaterial({
+      color: "#0b1017",
+      roughness: 0.12,
+      metalness: 0.75,
+    });
+    const matBotEyeCyan = new THREE.MeshStandardMaterial({
+      color: "#67f7e0",
+      emissive: "#10b981",
+      emissiveIntensity: 2.2,
+      roughness: 0.15,
+    });
+    const matBotScanCone = new THREE.MeshBasicMaterial({
+      color: "#34d399",
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const matBotScanRing = new THREE.MeshBasicMaterial({
+      color: "#5eead4",
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
     });
     const matCharcoal = new THREE.MeshStandardMaterial({
       color: "#181c23",
@@ -559,51 +593,127 @@ export default function Studio3DScene({
     goldTrim.position.y = -0.35;
     studioRoot.add(goldTrim);
 
-    // Shared back wall (cutaway height 2.8)
-    const backWall = new THREE.Mesh(
-      new THREE.BoxGeometry(13.4, 2.8, 0.22),
-      matWallExterior
-    );
-    backWall.position.set(0, 1.4, -3.55);
-    backWall.castShadow = true;
-    backWall.receiveShadow = true;
-    studioRoot.add(backWall);
+    // ─── Full Architectural Glass Perimeter Curtain Walls ─────
+    // Added to studioRoot (outside room groups) so outer glass NEVER blocks room raycasting
+    const glassWallHeight = 2.52;
+    const glassWallCenterY = 1.48;
 
-    // Back wall top gold cap rail
-    const backCap = new THREE.Mesh(
-      new THREE.BoxGeometry(13.48, 0.05, 0.28),
-      matGold
+    // Sleek low obsidian baseboard curbs around all 4 sides
+    const curbBack = new THREE.Mesh(
+      new THREE.BoxGeometry(13.4, 0.18, 0.16),
+      matCharcoal
     );
-    backCap.position.set(0, 2.82, -3.55);
-    studioRoot.add(backCap);
+    curbBack.position.set(0, 0.12, -3.55);
+    studioRoot.add(curbBack);
 
-    // Left outer wall (stepped cutaway)
-    const leftWall = new THREE.Mesh(
-      new THREE.BoxGeometry(0.22, 2.8, 7.2),
-      matWallExterior
+    const curbFront = new THREE.Mesh(
+      new THREE.BoxGeometry(13.4, 0.18, 0.16),
+      matCharcoal
     );
-    leftWall.position.set(-6.6, 1.4, -0.05);
-    leftWall.castShadow = true;
-    leftWall.receiveShadow = true;
-    studioRoot.add(leftWall);
+    curbFront.position.set(0, 0.12, 3.55);
+    studioRoot.add(curbFront);
 
-    // Right outer wall
-    const rightWall = new THREE.Mesh(
-      new THREE.BoxGeometry(0.22, 2.8, 7.2),
-      matWallExterior
+    const curbLeft = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.18, 7.26),
+      matCharcoal
     );
-    rightWall.position.set(6.6, 1.4, -0.05);
-    rightWall.castShadow = true;
-    rightWall.receiveShadow = true;
-    studioRoot.add(rightWall);
+    curbLeft.position.set(-6.6, 0.12, 0);
+    studioRoot.add(curbLeft);
 
-    // Front low architectural sill walls (gives cutaway interior clarity)
-    const frontSill = new THREE.Mesh(
-      new THREE.BoxGeometry(13.4, 0.22, 0.16),
-      matWallInterior
+    const curbRight = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.18, 7.26),
+      matCharcoal
     );
-    frontSill.position.set(0, 0.14, 3.55);
-    studioRoot.add(frontSill);
+    curbRight.position.set(6.6, 0.12, 0);
+    studioRoot.add(curbRight);
+
+    // Transparent perimeter glass curtain panes (lightweight, depthWrite: false)
+    const backGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(13.18, glassWallHeight, 0.05),
+      matCurtainGlass
+    );
+    backGlass.position.set(0, glassWallCenterY, -3.55);
+    backGlass.renderOrder = 2;
+    studioRoot.add(backGlass);
+
+    const frontGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(13.18, glassWallHeight, 0.05),
+      matCurtainGlass
+    );
+    frontGlass.position.set(0, glassWallCenterY, 3.55);
+    frontGlass.renderOrder = 2;
+    studioRoot.add(frontGlass);
+
+    const leftGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(0.05, glassWallHeight, 7.08),
+      matCurtainGlass
+    );
+    leftGlass.position.set(-6.6, glassWallCenterY, 0);
+    leftGlass.renderOrder = 2;
+    studioRoot.add(leftGlass);
+
+    const rightGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(0.05, glassWallHeight, 7.08),
+      matCurtainGlass
+    );
+    rightGlass.position.set(6.6, glassWallCenterY, 0);
+    rightGlass.renderOrder = 2;
+    studioRoot.add(rightGlass);
+
+    // Slim dark-obsidian + brushed-gold architectural corner posts
+    const cornerPostGeo = new THREE.BoxGeometry(0.14, 2.76, 0.14);
+    const cornerGoldInlayGeo = new THREE.BoxGeometry(0.16, 2.72, 0.04);
+    for (const cx of [-6.6, 6.6]) {
+      for (const cz of [-3.55, 3.55]) {
+        const post = new THREE.Mesh(cornerPostGeo, matCharcoal);
+        post.position.set(cx, 1.41, cz);
+        post.castShadow = true;
+        studioRoot.add(post);
+
+        const inlay = new THREE.Mesh(cornerGoldInlayGeo, matGold);
+        inlay.position.set(cx, 1.41, cz);
+        studioRoot.add(inlay);
+      }
+    }
+
+    // Top brushed-gold perimeter rim beams
+    const topBeamLongGeo = new THREE.BoxGeometry(13.38, 0.075, 0.13);
+    for (const bz of [-3.55, 3.55]) {
+      const beam = new THREE.Mesh(topBeamLongGeo, matGold);
+      beam.position.set(0, 2.77, bz);
+      studioRoot.add(beam);
+    }
+    const topBeamSideGeo = new THREE.BoxGeometry(0.13, 0.075, 7.24);
+    for (const bx of [-6.6, 6.6]) {
+      const beam = new THREE.Mesh(topBeamSideGeo, matGold);
+      beam.position.set(bx, 2.77, 0);
+      studioRoot.add(beam);
+    }
+
+    // Subtle vertical architectural mullions along back/front and side glass walls
+    const mullionSlimGeo = new THREE.BoxGeometry(0.055, 2.58, 0.075);
+    for (const mx of [-4.4, -2.2, 0, 2.2, 4.4]) {
+      for (const mz of [-3.55, 3.55]) {
+        const mullion = new THREE.Mesh(
+          mullionSlimGeo,
+          Math.abs(mx) === 2.2 ? matGold : matCharcoal
+        );
+        mullion.position.set(mx, 1.48, mz);
+        studioRoot.add(mullion);
+      }
+    }
+    const sideMullionGeo = new THREE.BoxGeometry(0.075, 2.58, 0.055);
+    for (const sx of [-6.6, 6.6]) {
+      for (const sz of [-1.78, 0, 1.78]) {
+        const mullion = new THREE.Mesh(sideMullionGeo, matCharcoal);
+        mullion.position.set(sx, 1.48, sz);
+        studioRoot.add(mullion);
+      }
+    }
+
+    // Shared slim vertical support rail geometry for wall-mounted displays
+    const displayRailGeo = new THREE.BoxGeometry(0.05, 2.62, 0.05);
+    const displayCrossbarGeo = new THREE.BoxGeometry(2.65, 0.05, 0.05);
 
     // ─── Glass Partitions Separating the 3 Rooms ──────────────
     const partitionXs = [-2.2, 2.2];
@@ -613,6 +723,7 @@ export default function Studio3DScene({
         matGlass
       );
       glassPane.position.set(px, 1.25, -0.95);
+      glassPane.renderOrder = 1;
       studioRoot.add(glassPane);
 
       // Brushed gold vertical mullions
@@ -728,13 +839,21 @@ export default function Studio3DScene({
     adsChairStem.position.set(0, 0.28, 1.32);
     adsRoom.add(adsChairStem);
 
-    // Glowing multi-screen analytics wall on back wall
+    // Glowing multi-screen analytics wall mounted on slim vertical support rails
     const wallScreenGroup = new THREE.Group();
     wallScreenGroup.position.set(0, 1.68, -3.38);
     adsRoom.add(wallScreenGroup);
 
+    const adsRailBar = new THREE.Mesh(displayCrossbarGeo, matCharcoal);
+    adsRailBar.position.set(0, 0, -0.05);
+    wallScreenGroup.add(adsRailBar);
+
     const screenOffsets = [-1.05, 0, 1.05];
     screenOffsets.forEach((sx, idx) => {
+      const vRail = new THREE.Mesh(displayRailGeo, matCharcoal);
+      vRail.position.set(sx, -0.25, -0.07);
+      wallScreenGroup.add(vRail);
+
       const bezel = new THREE.Mesh(
         new THREE.BoxGeometry(0.95, 0.78, 0.06),
         matCharcoal
@@ -933,9 +1052,13 @@ export default function Studio3DScene({
     viralCreator.root.rotation.y = 0.14;
     viralRoom.add(viralCreator.root);
 
-    // Glowing moodboard frames on back wall
+    // Glowing moodboard frames mounted on slim metal support rails along back glass
     const frameXs = [-1.05, 0, 1.05];
     frameXs.forEach((fx, idx) => {
+      const rail = new THREE.Mesh(displayRailGeo, matCharcoal);
+      rail.position.set(fx, 1.43, -3.44);
+      viralRoom.add(rail);
+
       const outer = new THREE.Mesh(
         new THREE.BoxGeometry(0.84, 1.1, 0.06),
         matGold
@@ -1191,7 +1314,13 @@ export default function Studio3DScene({
     strategyLead.root.rotation.y = 0.42;
     controlRoom.add(strategyLead.root);
 
-    // Glowing holographic strategy board on back wall
+    // Glowing holographic strategy board mounted on slim vertical metal support rails
+    for (const rx of [-1.15, 0.45]) {
+      const rail = new THREE.Mesh(displayRailGeo, matCharcoal);
+      rail.position.set(rx, 1.43, -3.44);
+      controlRoom.add(rail);
+    }
+
     const holoFrame = new THREE.Mesh(
       new THREE.BoxGeometry(2.3, 1.15, 0.08),
       matCharcoal
@@ -1268,6 +1397,129 @@ export default function Studio3DScene({
     controlRoom.add(controlHitBox);
     tagRoom(controlRoom, "control");
     createRoomHighlight("control", 4.4, 4.1, 6.8, "#d4af73");
+
+    // ═══════════════════════════════════════════════════════════
+    // AUTONOMOUS FLYING AI INSPECTOR ROBOT (Patrols All 3 Rooms)
+    // ═══════════════════════════════════════════════════════════
+    const inspectorBotRoot = new THREE.Group();
+    inspectorBotRoot.position.set(-4.4, 2.15, 0.45);
+    studioRoot.add(inspectorBotRoot);
+
+    const botChassisGroup = new THREE.Group();
+    inspectorBotRoot.add(botChassisGroup);
+
+    // Smooth pearl rounded upper chassis + obsidian lower dome
+    const botCore = new THREE.Mesh(
+      new THREE.SphereGeometry(0.21, 14, 12),
+      matBotPearl
+    );
+    botCore.scale.set(1.05, 0.88, 1.08);
+    botCore.castShadow = true;
+    botChassisGroup.add(botCore);
+
+    const botLowerCap = new THREE.Mesh(
+      new THREE.SphereGeometry(
+        0.214,
+        14,
+        8,
+        0,
+        Math.PI * 2,
+        Math.PI * 0.54,
+        Math.PI * 0.46
+      ),
+      matCharcoal
+    );
+    botLowerCap.scale.set(1.05, 0.88, 1.08);
+    botChassisGroup.add(botLowerCap);
+
+    // Brushed-gold halo ring around chassis
+    const botHalo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.255, 0.017, 8, 24),
+      matGold
+    );
+    botHalo.rotation.x = Math.PI / 2;
+    botChassisGroup.add(botHalo);
+
+    // Sleek dark visor face (+Z front) with glowing emerald-cyan LED eyes
+    const botVisor = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.105, 0.06),
+      matBotVisor
+    );
+    botVisor.position.set(0, 0.025, 0.2);
+    botChassisGroup.add(botVisor);
+
+    const botEyeGeo = new THREE.SphereGeometry(0.024, 8, 8);
+    for (const ex of [-0.062, 0.062]) {
+      const eye = new THREE.Mesh(botEyeGeo, matBotEyeCyan);
+      eye.position.set(ex, 0.028, 0.232);
+      botChassisGroup.add(eye);
+    }
+
+    // Tiny side stabilizer wing pods
+    const wingPodGeo = new THREE.CapsuleGeometry(0.032, 0.13, 4, 8);
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(wingPodGeo, matGold);
+      wing.rotation.x = Math.PI / 2;
+      wing.rotation.z = side * 0.22;
+      wing.position.set(side * 0.275, -0.01, -0.03);
+      botChassisGroup.add(wing);
+    }
+
+    // Subtle underside hover-glow ring
+    const botHoverRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.13, 0.014, 8, 20),
+      matBotEyeCyan
+    );
+    botHoverRing.rotation.x = Math.PI / 2;
+    botHoverRing.position.y = -0.21;
+    botChassisGroup.add(botHoverRing);
+
+    // Soft downward inspection scan cone & pulsing scan ring
+    const botScanCone = new THREE.Mesh(
+      new THREE.ConeGeometry(0.38, 0.92, 18, 1, true),
+      matBotScanCone
+    );
+    botScanCone.position.y = -0.68;
+    inspectorBotRoot.add(botScanCone);
+
+    const botScanRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.22, 0.27, 24),
+      matBotScanRing
+    );
+    botScanRing.rotation.x = -Math.PI / 2;
+    botScanRing.position.y = -0.45;
+    inspectorBotRoot.add(botScanRing);
+
+    // Pre-allocated vectors for zero-GC patrol animation
+    const botPrevPos = new THREE.Vector3(-4.4, 2.15, 0.45);
+    const botCurrPos = new THREE.Vector3(-4.4, 2.15, 0.45);
+    const botPosAds = new THREE.Vector3(-4.4, 2.14, 0.42);
+    const botPosViral = new THREE.Vector3(-0.15, 2.18, 0.08);
+    const botPosControl = new THREE.Vector3(4.35, 2.16, 0.12);
+    const botArcAdsViral = new THREE.Vector3(-2.2, 2.98, 0.3);
+    const botArcViralControl = new THREE.Vector3(2.2, 2.98, 0.2);
+    const botArcReturnMid = new THREE.Vector3(0, 3.08, 2.25);
+
+    const smoothstep01 = (u: number) => u * u * (3 - 2 * u);
+    const evalQuadBezier = (
+      out: THREE.Vector3,
+      p0: THREE.Vector3,
+      p1: THREE.Vector3,
+      p2: THREE.Vector3,
+      u: number
+    ) => {
+      const inv = 1 - u;
+      out.set(
+        inv * inv * p0.x + 2 * inv * u * p1.x + u * u * p2.x,
+        inv * inv * p0.y + 2 * inv * u * p1.y + u * u * p2.y,
+        inv * inv * p0.z + 2 * inv * u * p1.z + u * u * p2.z
+      );
+    };
+    const lerpAngle = (curr: number, target: number, alpha: number) => {
+      let diff = ((target - curr + Math.PI) % (Math.PI * 2)) - Math.PI;
+      if (diff < -Math.PI) diff += Math.PI * 2;
+      return curr + diff * alpha;
+    };
 
     // ─── Raycasting (Tap vs Drag Discrimination) ──────────────
     const raycaster = new THREE.Raycaster();
@@ -1475,6 +1727,107 @@ export default function Studio3DScene({
       strategyLead.leftForearm.rotation.x = -0.55 - Math.sin(t * 1.5 + 1.8) * 0.1;
       strategyLead.headGroup.rotation.y = Math.sin(t * 0.65) * 0.22;
       strategyLead.headGroup.rotation.x = Math.sin(t * 1.4) * 0.05;
+
+      // ─── Autonomous Flying AI Inspector Robot Patrol ─────────
+      // 19.2s cycle: Hover Ads (0-3) -> Glide (3-5.8) -> Hover Viral (5.8-8.8) ->
+      // Glide (8.8-11.6) -> Hover Control (11.6-14.6) -> Return Arc (14.6-19.2)
+      const cycle = t % 19.2;
+      let isInspecting = false;
+      let inspectLocalT = 0;
+      let targetYaw = 0;
+
+      if (cycle < 3.0) {
+        isInspecting = true;
+        inspectLocalT = cycle;
+        botCurrPos.copy(botPosAds);
+        // Sweep visor from Ads Analyst (+Z) toward 3 analytics screens (-Z)
+        targetYaw = Math.sin((cycle / 3.0) * Math.PI) * 2.6 - 0.35;
+      } else if (cycle < 5.8) {
+        const u = smoothstep01((cycle - 3.0) / 2.8);
+        evalQuadBezier(botCurrPos, botPosAds, botArcAdsViral, botPosViral, u);
+      } else if (cycle < 8.8) {
+        isInspecting = true;
+        inspectLocalT = cycle - 5.8;
+        botCurrPos.copy(botPosViral);
+        // Sweep visor between Content Creator (-Z) and Video Editor (+X)
+        targetYaw = 2.65 - Math.sin((inspectLocalT / 3.0) * Math.PI) * 1.4;
+      } else if (cycle < 11.6) {
+        const u = smoothstep01((cycle - 8.8) / 2.8);
+        evalQuadBezier(
+          botCurrPos,
+          botPosViral,
+          botArcViralControl,
+          botPosControl,
+          u
+        );
+      } else if (cycle < 14.6) {
+        isInspecting = true;
+        inspectLocalT = cycle - 11.6;
+        botCurrPos.copy(botPosControl);
+        // Sweep visor across Strategy Lead, board, and seated strategists
+        targetYaw = -0.3 + Math.sin((inspectLocalT / 3.0) * Math.PI) * 2.4;
+      } else {
+        const u = smoothstep01((cycle - 14.6) / 4.6);
+        evalQuadBezier(
+          botCurrPos,
+          botPosControl,
+          botArcReturnMid,
+          botPosAds,
+          u
+        );
+      }
+
+      // Gentle hover sine-wave bob
+      const hoverBob = Math.sin(t * 3.1) * (isInspecting ? 0.065 : 0.03);
+      inspectorBotRoot.position.set(
+        botCurrPos.x,
+        botCurrPos.y + hoverBob,
+        botCurrPos.z
+      );
+
+      // Compute velocity for flight yaw & natural chassis banking/pitch
+      const velX = botCurrPos.x - botPrevPos.x;
+      const velZ = botCurrPos.z - botPrevPos.z;
+      const horizSpeed = Math.hypot(velX, velZ);
+      botPrevPos.copy(botCurrPos);
+
+      if (!isInspecting && horizSpeed > 0.002) {
+        targetYaw = Math.atan2(velX, velZ);
+      }
+
+      botChassisGroup.rotation.y = lerpAngle(
+        botChassisGroup.rotation.y,
+        targetYaw,
+        0.09
+      );
+
+      const targetPitch = isInspecting
+        ? 0.14
+        : Math.min(horizSpeed * 4.5, 0.28);
+      const targetRoll = isInspecting
+        ? Math.sin(t * 2.2) * 0.04
+        : Math.max(-0.22, Math.min(0.22, -velX * 2.4));
+      botChassisGroup.rotation.x +=
+        (targetPitch - botChassisGroup.rotation.x) * 0.1;
+      botChassisGroup.rotation.z +=
+        (targetRoll - botChassisGroup.rotation.z) * 0.1;
+
+      // Hover glow & inspection scan cone/ring pulse
+      const hoverPulse = 0.85 + 0.15 * Math.sin(t * 5.0);
+      botHoverRing.scale.set(hoverPulse, hoverPulse, 1);
+
+      if (isInspecting) {
+        const scanWave = (inspectLocalT * 0.9) % 1;
+        const fade = Math.sin((inspectLocalT / 3.0) * Math.PI);
+        matBotScanCone.opacity = 0.14 * fade;
+        matBotScanRing.opacity = (1 - scanWave) * 0.65 * fade;
+        botScanRing.position.y = -0.25 - scanWave * 0.95;
+        const rScale = 0.65 + scanWave * 1.15;
+        botScanRing.scale.set(rScale, rScale, 1);
+      } else {
+        matBotScanCone.opacity *= 0.82;
+        matBotScanRing.opacity *= 0.82;
+      }
 
       // Floor highlight state per room
       (["ads", "viral", "control"] as ActiveRoomId[]).forEach((rid) => {
