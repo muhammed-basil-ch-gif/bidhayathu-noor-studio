@@ -23,6 +23,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       brand: {
+        brandName: brand.brandName,
+        brandNiche: brand.nicheDescription,
         name: brand.brandName,
         niche: brand.nicheDescription,
         defaultAdsCity: brand.defaultAdsCity,
@@ -37,9 +39,9 @@ export async function GET(req: NextRequest) {
           (r) => String(r.Active || "").trim().toUpperCase() === "YES"
         ).length,
       },
-      latestAds: ads.slice(-10).reverse(),
-      latestContent: content.slice(-10).reverse(),
-      latestStrategies: strategy.slice(-10).reverse(),
+      latestAds: ads.slice(-25).reverse(),
+      latestContent: content.slice(-25).reverse(),
+      latestStrategies: strategy.slice(-15).reverse(),
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
