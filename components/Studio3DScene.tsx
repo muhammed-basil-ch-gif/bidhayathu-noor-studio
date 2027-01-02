@@ -288,6 +288,242 @@ export default function Studio3DScene({
       emissiveIntensity: 1.7,
       roughness: 0.2,
     });
+    const matRecRedGlow = new THREE.MeshStandardMaterial({
+      color: "#ff5c5c",
+      emissive: "#ef4444",
+      emissiveIntensity: 2.0,
+      roughness: 0.2,
+    });
+    const matLaptopScreenAmber = new THREE.MeshStandardMaterial({
+      color: "#ffe4b5",
+      emissive: "#f59e0b",
+      emissiveIntensity: 0.85,
+      roughness: 0.2,
+    });
+    const matLaptopScreenGold = new THREE.MeshStandardMaterial({
+      color: "#fef3c7",
+      emissive: "#d4af73",
+      emissiveIntensity: 0.8,
+      roughness: 0.2,
+    });
+    const matCeramic = new THREE.MeshStandardMaterial({
+      color: "#ede6da",
+      roughness: 0.35,
+      metalness: 0.05,
+    });
+
+    // ─── Shared Character Geometries & Materials (Zero-GLTF, 60fps) ─
+    const charGeos = {
+      head: new THREE.SphereGeometry(0.132, 12, 10),
+      hairCap: new THREE.SphereGeometry(
+        0.14,
+        12,
+        8,
+        0,
+        Math.PI * 2,
+        0,
+        Math.PI * 0.56
+      ),
+      hairBun: new THREE.SphereGeometry(0.054, 8, 8),
+      neck: new THREE.CylinderGeometry(0.042, 0.048, 0.07, 8),
+      torso: new THREE.CapsuleGeometry(0.138, 0.27, 4, 8),
+      pelvis: new THREE.BoxGeometry(0.28, 0.12, 0.17),
+      upperArm: new THREE.CapsuleGeometry(0.042, 0.19, 4, 8),
+      forearm: new THREE.CapsuleGeometry(0.036, 0.17, 4, 8),
+      hand: new THREE.SphereGeometry(0.04, 8, 8),
+      legStand: new THREE.CapsuleGeometry(0.052, 0.42, 4, 8),
+      thighSeat: new THREE.CapsuleGeometry(0.056, 0.24, 4, 8),
+      shinSeat: new THREE.CapsuleGeometry(0.048, 0.34, 4, 8),
+      shoe: new THREE.BoxGeometry(0.105, 0.055, 0.18),
+      laptopBase: new THREE.BoxGeometry(0.42, 0.022, 0.29),
+      laptopLid: new THREE.BoxGeometry(0.42, 0.28, 0.018),
+      laptopScreen: new THREE.PlaneGeometry(0.37, 0.23),
+    };
+
+    const charMats = {
+      skinWarmLight: new THREE.MeshStandardMaterial({ color: "#e5bfa3", roughness: 0.72 }),
+      skinMedium: new THREE.MeshStandardMaterial({ color: "#c99674", roughness: 0.72 }),
+      skinDeep: new THREE.MeshStandardMaterial({ color: "#8f6145", roughness: 0.72 }),
+      hairDark: new THREE.MeshStandardMaterial({ color: "#1d1a18", roughness: 0.8 }),
+      hairEspresso: new THREE.MeshStandardMaterial({ color: "#3b281e", roughness: 0.78 }),
+      topCharcoal: new THREE.MeshStandardMaterial({ color: "#2b313c", roughness: 0.84 }),
+      topCream: new THREE.MeshStandardMaterial({ color: "#ddd3c2", roughness: 0.85 }),
+      topOlive: new THREE.MeshStandardMaterial({ color: "#2f5d4b", roughness: 0.84 }),
+      topCamel: new THREE.MeshStandardMaterial({ color: "#b37d56", roughness: 0.84 }),
+      topSlate: new THREE.MeshStandardMaterial({ color: "#434f61", roughness: 0.84 }),
+      pantsDark: new THREE.MeshStandardMaterial({ color: "#1f242d", roughness: 0.88 }),
+      pantsCream: new THREE.MeshStandardMaterial({ color: "#cfc5b4", roughness: 0.88 }),
+      pantsCamel: new THREE.MeshStandardMaterial({ color: "#8d6c52", roughness: 0.88 }),
+      shoeDark: new THREE.MeshStandardMaterial({ color: "#14171c", roughness: 0.65 }),
+    };
+
+    interface WorkerRig {
+      root: THREE.Group;
+      upperBody: THREE.Group;
+      headGroup: THREE.Group;
+      leftArm: THREE.Group;
+      rightArm: THREE.Group;
+      leftForearm: THREE.Group;
+      rightForearm: THREE.Group;
+      baseUpperY: number;
+    }
+
+    function createWorkerFigure(opts: {
+      pose: "standing" | "seated";
+      topMat: THREE.Material;
+      pantsMat: THREE.Material;
+      skinMat: THREE.Material;
+      hairMat: THREE.Material;
+      hasBun?: boolean;
+      seatHeight?: number;
+    }): WorkerRig {
+      const root = new THREE.Group();
+
+      if (opts.pose === "standing") {
+        for (const sx of [-0.082, 0.082]) {
+          const shoe = new THREE.Mesh(charGeos.shoe, charMats.shoeDark);
+          shoe.position.set(sx, 0.028, 0.028);
+          shoe.castShadow = true;
+          root.add(shoe);
+
+          const leg = new THREE.Mesh(charGeos.legStand, opts.pantsMat);
+          leg.position.set(sx, 0.3, 0);
+          leg.castShadow = true;
+          root.add(leg);
+        }
+
+        const pelvis = new THREE.Mesh(charGeos.pelvis, opts.pantsMat);
+        pelvis.position.set(0, 0.56, 0);
+        pelvis.castShadow = true;
+        root.add(pelvis);
+      } else {
+        const seatH = opts.seatHeight ?? 0.5;
+        const shinCenterY = -(seatH - 0.25);
+        const shoeY = -(seatH - 0.028);
+
+        const pelvis = new THREE.Mesh(charGeos.pelvis, opts.pantsMat);
+        pelvis.position.set(0, 0.065, 0);
+        pelvis.castShadow = true;
+        root.add(pelvis);
+
+        for (const sx of [-0.09, 0.09]) {
+          const thigh = new THREE.Mesh(charGeos.thighSeat, opts.pantsMat);
+          thigh.rotation.x = Math.PI / 2;
+          thigh.position.set(sx, 0.065, 0.16);
+          thigh.castShadow = true;
+          root.add(thigh);
+
+          const shin = new THREE.Mesh(charGeos.shinSeat, opts.pantsMat);
+          shin.position.set(sx, shinCenterY, 0.295);
+          shin.castShadow = true;
+          root.add(shin);
+
+          const shoe = new THREE.Mesh(charGeos.shoe, charMats.shoeDark);
+          shoe.position.set(sx, shoeY, 0.335);
+          shoe.castShadow = true;
+          root.add(shoe);
+        }
+      }
+
+      const baseUpperY = opts.pose === "standing" ? 0.61 : 0.11;
+      const upperBody = new THREE.Group();
+      upperBody.position.set(0, baseUpperY, 0);
+      root.add(upperBody);
+
+      const torso = new THREE.Mesh(charGeos.torso, opts.topMat);
+      torso.scale.set(1.12, 1, 0.72);
+      torso.position.set(0, 0.24, 0);
+      torso.castShadow = true;
+      upperBody.add(torso);
+
+      const neck = new THREE.Mesh(charGeos.neck, opts.skinMat);
+      neck.position.set(0, 0.48, 0);
+      upperBody.add(neck);
+
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 0.52, 0);
+      upperBody.add(headGroup);
+
+      const head = new THREE.Mesh(charGeos.head, opts.skinMat);
+      head.position.set(0, 0.12, 0);
+      head.castShadow = true;
+      headGroup.add(head);
+
+      const hair = new THREE.Mesh(charGeos.hairCap, opts.hairMat);
+      hair.position.set(0, 0.132, -0.008);
+      hair.rotation.x = -0.18;
+      headGroup.add(hair);
+
+      if (opts.hasBun) {
+        const bun = new THREE.Mesh(charGeos.hairBun, opts.hairMat);
+        bun.position.set(0, 0.145, -0.138);
+        headGroup.add(bun);
+      }
+
+      const buildArm = (side: -1 | 1) => {
+        const shoulder = new THREE.Group();
+        shoulder.position.set(side * 0.205, 0.39, 0);
+        upperBody.add(shoulder);
+
+        const upper = new THREE.Mesh(charGeos.upperArm, opts.topMat);
+        upper.position.set(0, -0.115, 0);
+        upper.castShadow = true;
+        shoulder.add(upper);
+
+        const elbow = new THREE.Group();
+        elbow.position.set(0, -0.23, 0);
+        shoulder.add(elbow);
+
+        const lower = new THREE.Mesh(charGeos.forearm, opts.topMat);
+        lower.position.set(0, -0.105, 0);
+        lower.castShadow = true;
+        elbow.add(lower);
+
+        const hand = new THREE.Mesh(charGeos.hand, opts.skinMat);
+        hand.position.set(0, -0.215, 0);
+        elbow.add(hand);
+
+        return { shoulder, elbow };
+      };
+
+      const left = buildArm(1);
+      const right = buildArm(-1);
+
+      return {
+        root,
+        upperBody,
+        headGroup,
+        leftArm: left.shoulder,
+        rightArm: right.shoulder,
+        leftForearm: left.elbow,
+        rightForearm: right.elbow,
+        baseUpperY,
+      };
+    }
+
+    function createLaptop(screenMat: THREE.Material): THREE.Group {
+      const laptop = new THREE.Group();
+      const base = new THREE.Mesh(charGeos.laptopBase, matCharcoal);
+      base.position.set(0, 0.011, 0);
+      base.castShadow = true;
+      laptop.add(base);
+
+      const lidPivot = new THREE.Group();
+      lidPivot.position.set(0, 0.02, -0.14);
+      lidPivot.rotation.x = -0.24;
+      laptop.add(lidPivot);
+
+      const lid = new THREE.Mesh(charGeos.laptopLid, matCharcoal);
+      lid.position.set(0, 0.14, 0);
+      lid.castShadow = true;
+      lidPivot.add(lid);
+
+      const screen = new THREE.Mesh(charGeos.laptopScreen, screenMat);
+      screen.position.set(0, 0.14, 0.011);
+      lidPivot.add(screen);
+
+      return laptop;
+    }
 
     // ─── Studio Plinth & Outer Architectural Shell ────────────
     const studioRoot = new THREE.Group();
@@ -566,6 +802,41 @@ export default function Studio3DScene({
     adsPulseOrb.position.set(0.72, 1.05, 0.25);
     adsRoom.add(adsPulseOrb);
 
+    // Sleek open laptop & coffee mug on Ads desk (top surface y = 0.87)
+    const adsLaptop = createLaptop(matLaptopScreenAmber);
+    adsLaptop.position.set(0, 0.87, 0.45);
+    adsRoom.add(adsLaptop);
+
+    const mugGroup = new THREE.Group();
+    mugGroup.position.set(0.4, 0.87, 0.56);
+    const mugCup = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.048, 0.044, 0.095, 10),
+      matCeramic
+    );
+    mugCup.position.y = 0.048;
+    mugCup.castShadow = true;
+    mugGroup.add(mugCup);
+    const mugHandle = new THREE.Mesh(
+      new THREE.TorusGeometry(0.028, 0.008, 6, 12),
+      matCeramic
+    );
+    mugHandle.position.set(0.048, 0.05, 0);
+    mugGroup.add(mugHandle);
+    adsRoom.add(mugGroup);
+
+    // Seated Ads Analyst in the existing desk chair (seat top y = 0.57, rug top y = 0.09)
+    const adsAnalyst = createWorkerFigure({
+      pose: "seated",
+      topMat: charMats.topCharcoal,
+      pantsMat: charMats.pantsDark,
+      skinMat: charMats.skinMedium,
+      hairMat: charMats.hairDark,
+      seatHeight: 0.48,
+    });
+    adsAnalyst.root.position.set(0, 0.57, 1.24);
+    adsAnalyst.root.rotation.y = Math.PI;
+    adsRoom.add(adsAnalyst.root);
+
     // Invisible hit box for reliable tapping
     const adsHitBox = new THREE.Mesh(
       new THREE.BoxGeometry(4.2, 2.7, 6.9),
@@ -642,6 +913,26 @@ export default function Studio3DScene({
     camLens.position.set(tripodHub.x, tripodHub.y + 0.12, tripodHub.z - 0.3);
     viralRoom.add(camLens);
 
+    // Subtle pulsing red REC indicator LED on the tripod camera
+    const recLed = new THREE.Mesh(
+      new THREE.SphereGeometry(0.028, 10, 10),
+      matRecRedGlow
+    );
+    recLed.position.set(tripodHub.x + 0.13, tripodHub.y + 0.21, tripodHub.z - 0.24);
+    viralRoom.add(recLed);
+
+    // Standing Content Creator recording a Reel in front of camera & ring light
+    const viralCreator = createWorkerFigure({
+      pose: "standing",
+      topMat: charMats.topOlive,
+      pantsMat: charMats.pantsCream,
+      skinMat: charMats.skinMedium,
+      hairMat: charMats.hairDark,
+    });
+    viralCreator.root.position.set(-0.18, 0.07, -1.25);
+    viralCreator.root.rotation.y = 0.14;
+    viralRoom.add(viralCreator.root);
+
     // Glowing moodboard frames on back wall
     const frameXs = [-1.05, 0, 1.05];
     frameXs.forEach((fx, idx) => {
@@ -682,6 +973,59 @@ export default function Studio3DScene({
     );
     editScreen.position.set(1.58, 1.16, -0.35);
     viralRoom.add(editScreen);
+
+    // Keyboard & mouse on editing desk
+    const editKeyboard = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.02, 0.44),
+      matCharcoal
+    );
+    editKeyboard.position.set(1.18, 0.855, -0.38);
+    viralRoom.add(editKeyboard);
+
+    const editMouse = new THREE.Mesh(
+      new THREE.BoxGeometry(0.09, 0.02, 0.06),
+      matCharcoal
+    );
+    editMouse.position.set(1.18, 0.855, -0.05);
+    viralRoom.add(editMouse);
+
+    // Minimal desk chair for Video Editor facing editing desk (+X)
+    const editChairSeat = new THREE.Mesh(
+      new THREE.BoxGeometry(0.56, 0.08, 0.56),
+      matCharcoal
+    );
+    editChairSeat.position.set(0.58, 0.52, -0.35);
+    editChairSeat.castShadow = true;
+    viralRoom.add(editChairSeat);
+
+    const editChairBack = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.64, 0.54),
+      matCharcoal
+    );
+    editChairBack.position.set(0.32, 0.84, -0.35);
+    editChairBack.castShadow = true;
+    viralRoom.add(editChairBack);
+
+    const editChairStem = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.04, 0.04, 0.44, 8),
+      matGold
+    );
+    editChairStem.position.set(0.58, 0.28, -0.35);
+    viralRoom.add(editChairStem);
+
+    // Seated Video Editor facing the glowing monitor (+X)
+    const viralEditor = createWorkerFigure({
+      pose: "seated",
+      topMat: charMats.topCamel,
+      pantsMat: charMats.pantsDark,
+      skinMat: charMats.skinWarmLight,
+      hairMat: charMats.hairEspresso,
+      hasBun: true,
+      seatHeight: 0.49,
+    });
+    viralEditor.root.position.set(0.62, 0.56, -0.35);
+    viralEditor.root.rotation.y = Math.PI / 2;
+    viralRoom.add(viralEditor.root);
 
     // Potted architectural plant
     const pot = new THREE.Mesh(
@@ -766,21 +1110,86 @@ export default function Studio3DScene({
       }
     }
 
-    // 4 minimalist conference chairs
-    const chairCoords: [number, number][] = [
-      [-0.75, -0.32],
-      [0.35, -0.32],
-      [-0.75, 1.42],
-      [0.35, 1.42],
+    // 4 minimalist conference chairs (with sleek backs & gold stems)
+    const chairCoords: [number, number, number][] = [
+      [-0.75, -0.32, -0.22],
+      [0.35, -0.32, -0.22],
+      [-0.75, 1.42, 0.22],
+      [0.35, 1.42, 0.22],
     ];
-    chairCoords.forEach(([cx, cz]) => {
+    chairCoords.forEach(([cx, cz, backOffsetZ]) => {
       const seat = new THREE.Mesh(
         new THREE.BoxGeometry(0.52, 0.08, 0.5),
         matFabric
       );
       seat.position.set(cx, 0.48, cz);
+      seat.castShadow = true;
       controlRoom.add(seat);
+
+      const back = new THREE.Mesh(
+        new THREE.BoxGeometry(0.5, 0.52, 0.07),
+        matFabric
+      );
+      back.position.set(cx, 0.74, cz + backOffsetZ);
+      back.castShadow = true;
+      controlRoom.add(back);
+
+      const stem = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.032, 0.032, 0.41, 8),
+        matGold
+      );
+      stem.position.set(cx, 0.27, cz);
+      controlRoom.add(stem);
     });
+
+    // Small open laptops/tablets on glass conference table (top y = 0.845)
+    const stratLaptopA = createLaptop(matLaptopScreenGold);
+    stratLaptopA.scale.setScalar(0.88);
+    stratLaptopA.position.set(-0.74, 0.845, 0.82);
+    controlRoom.add(stratLaptopA);
+
+    const stratLaptopB = createLaptop(matLaptopScreenAmber);
+    stratLaptopB.scale.setScalar(0.88);
+    stratLaptopB.position.set(0.34, 0.845, 0.82);
+    controlRoom.add(stratLaptopB);
+
+    // 2 Seated Strategists at conference table (seat top y = 0.52, floor top y = 0.07)
+    const strategistA = createWorkerFigure({
+      pose: "seated",
+      topMat: charMats.topCream,
+      pantsMat: charMats.pantsDark,
+      skinMat: charMats.skinDeep,
+      hairMat: charMats.hairDark,
+      seatHeight: 0.45,
+    });
+    strategistA.root.position.set(-0.75, 0.52, 1.36);
+    strategistA.root.rotation.y = Math.PI;
+    controlRoom.add(strategistA.root);
+
+    const strategistB = createWorkerFigure({
+      pose: "seated",
+      topMat: charMats.topSlate,
+      pantsMat: charMats.pantsDark,
+      skinMat: charMats.skinWarmLight,
+      hairMat: charMats.hairEspresso,
+      hasBun: true,
+      seatHeight: 0.45,
+    });
+    strategistB.root.position.set(0.35, 0.52, 1.36);
+    strategistB.root.rotation.y = Math.PI;
+    controlRoom.add(strategistB.root);
+
+    // Standing Strategy Lead beside glowing wall board (without blocking the board)
+    const strategyLead = createWorkerFigure({
+      pose: "standing",
+      topMat: charMats.topCharcoal,
+      pantsMat: charMats.pantsCamel,
+      skinMat: charMats.skinMedium,
+      hairMat: charMats.hairDark,
+    });
+    strategyLead.root.position.set(-1.55, 0.07, -2.05);
+    strategyLead.root.rotation.y = 0.42;
+    controlRoom.add(strategyLead.root);
 
     // Glowing holographic strategy board on back wall
     const holoFrame = new THREE.Mesh(
@@ -828,6 +1237,22 @@ export default function Studio3DScene({
       led.position.set(1.45, 1.55 - i * 0.28, -2.33);
       controlRoom.add(led);
       serverLeds.push(led);
+    }
+
+    // Vertical activity LED strip on server/auto-pilot rack
+    const serverActivityDots: THREE.Mesh[] = [];
+    const activityDotGeo = new THREE.BoxGeometry(0.045, 0.045, 0.04);
+    for (let i = 0; i < 6; i++) {
+      const dotMat = new THREE.MeshStandardMaterial({
+        color: i % 2 === 0 ? "#5eead4" : "#fde68a",
+        emissive: i % 2 === 0 ? "#10b981" : "#d4af73",
+        emissiveIntensity: 1.4,
+        roughness: 0.2,
+      });
+      const dot = new THREE.Mesh(activityDotGeo, dotMat);
+      dot.position.set(1.74, 1.66 - i * 0.2, -2.33);
+      controlRoom.add(dot);
+      serverActivityDots.push(dot);
     }
 
     // Warm gold architectural accent light
@@ -956,11 +1381,100 @@ export default function Studio3DScene({
       ringMat.opacity = 0.45 + Math.sin(t * 2.6) * 0.3;
       adsPulseOrb.position.y = 1.04 + Math.sin(t * 2.2) * 0.04;
 
-      // Subtle server console blink
+      // Subtle server console & activity LED strip blink
       serverLeds.forEach((led, idx) => {
         const s = 0.75 + 0.25 * Math.sin(t * 3.0 + idx * 1.4);
         led.scale.x = s;
       });
+      serverActivityDots.forEach((dot, idx) => {
+        const mat = dot.material as THREE.MeshStandardMaterial;
+        const wave = 0.5 + 0.5 * Math.sin(t * 4.2 - idx * 0.85);
+        mat.emissiveIntensity = 0.25 + wave * 1.75;
+      });
+
+      // ─── Character Animations (Lightweight Procedural 60fps) ──
+      // 1. Room 1 — Seated Ads Analyst (breathing, alternating typing, glancing up at analytics wall)
+      adsAnalyst.upperBody.position.y =
+        adsAnalyst.baseUpperY + Math.sin(t * 2.0) * 0.012;
+      adsAnalyst.leftArm.rotation.x = -0.52 + Math.sin(t * 6.5) * 0.04;
+      adsAnalyst.rightArm.rotation.x = -0.52 + Math.sin(t * 6.5 + Math.PI) * 0.04;
+      adsAnalyst.leftArm.rotation.z = -0.14;
+      adsAnalyst.rightArm.rotation.z = 0.14;
+      adsAnalyst.leftForearm.rotation.x = -0.92 + Math.sin(t * 7.2) * 0.09;
+      adsAnalyst.rightForearm.rotation.x =
+        -0.92 + Math.sin(t * 7.2 + Math.PI) * 0.09;
+      const glanceCycle = Math.max(0, Math.sin(t * 0.55));
+      adsAnalyst.headGroup.rotation.x = 0.14 - glanceCycle * 0.34;
+      adsAnalyst.headGroup.rotation.y = Math.sin(t * 0.42) * 0.24 * glanceCycle;
+
+      // 2a. Room 2 — Standing Content Creator (presenter hand gestures, sway, nods + REC pulse)
+      const recPulse = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(t * 4.0));
+      matRecRedGlow.emissiveIntensity = 0.35 + recPulse * 2.2;
+      viralCreator.upperBody.position.y =
+        viralCreator.baseUpperY + Math.sin(t * 2.2) * 0.014;
+      viralCreator.upperBody.rotation.z = Math.sin(t * 1.1) * 0.035;
+      viralCreator.upperBody.rotation.y = Math.sin(t * 0.75) * 0.08;
+      viralCreator.leftArm.rotation.x = -0.45 - Math.sin(t * 2.1) * 0.22;
+      viralCreator.leftArm.rotation.z = 0.18 + Math.sin(t * 1.7) * 0.09;
+      viralCreator.leftForearm.rotation.x = -0.75 - Math.sin(t * 2.4) * 0.18;
+      viralCreator.rightArm.rotation.x = -0.38 - Math.sin(t * 1.9 + 1.4) * 0.2;
+      viralCreator.rightArm.rotation.z = -0.18 - Math.sin(t * 1.6 + 1.0) * 0.08;
+      viralCreator.rightForearm.rotation.x =
+        -0.68 - Math.sin(t * 2.2 + 1.4) * 0.18;
+      viralCreator.headGroup.rotation.x = Math.sin(t * 2.3) * 0.08;
+      viralCreator.headGroup.rotation.y = Math.sin(t * 0.9) * 0.14;
+
+      // 2b. Room 2 — Seated Video Editor (keyboard/mouse motion, analytical head tilt)
+      viralEditor.upperBody.position.y =
+        viralEditor.baseUpperY + Math.sin(t * 1.9 + 0.8) * 0.01;
+      viralEditor.leftArm.rotation.x = -0.54 + Math.sin(t * 5.2) * 0.03;
+      viralEditor.leftArm.rotation.z = -0.12;
+      viralEditor.leftForearm.rotation.x = -0.9 + Math.sin(t * 6.0) * 0.06;
+      viralEditor.rightArm.rotation.x = -0.52;
+      viralEditor.rightArm.rotation.z = 0.16 + Math.sin(t * 1.6) * 0.05;
+      viralEditor.rightForearm.rotation.x = -0.92;
+      viralEditor.rightForearm.rotation.y = Math.sin(t * 1.6) * 0.1;
+      viralEditor.headGroup.rotation.z = Math.sin(t * 0.65) * 0.09;
+      viralEditor.headGroup.rotation.x = 0.04 + Math.sin(t * 1.3) * 0.05;
+
+      // 3a. Room 3 — Seated Strategists (subtle typing, nodding, glancing at each other & board)
+      strategistA.upperBody.position.y =
+        strategistA.baseUpperY + Math.sin(t * 1.85 + 0.4) * 0.01;
+      strategistA.leftArm.rotation.x = -0.5 + Math.sin(t * 5.5) * 0.03;
+      strategistA.rightArm.rotation.x = -0.5 + Math.sin(t * 5.5 + 2.5) * 0.03;
+      strategistA.leftArm.rotation.z = -0.12;
+      strategistA.rightArm.rotation.z = 0.12;
+      strategistA.leftForearm.rotation.x = -0.88 + Math.sin(t * 6.2) * 0.06;
+      strategistA.rightForearm.rotation.x =
+        -0.88 + Math.sin(t * 6.2 + 2.5) * 0.06;
+      strategistA.headGroup.rotation.x = 0.05 + Math.sin(t * 1.9) * 0.07;
+      strategistA.headGroup.rotation.y = -0.06 + Math.sin(t * 0.52) * 0.28;
+
+      strategistB.upperBody.position.y =
+        strategistB.baseUpperY + Math.sin(t * 1.95 + 1.6) * 0.01;
+      strategistB.leftArm.rotation.x = -0.48 + Math.sin(t * 4.8 + 1.0) * 0.03;
+      strategistB.rightArm.rotation.x = -0.48 + Math.sin(t * 4.8 + 3.5) * 0.03;
+      strategistB.leftArm.rotation.z = -0.12;
+      strategistB.rightArm.rotation.z = 0.12;
+      strategistB.leftForearm.rotation.x = -0.86 + Math.sin(t * 5.4 + 1.0) * 0.06;
+      strategistB.rightForearm.rotation.x =
+        -0.86 + Math.sin(t * 5.4 + 3.5) * 0.06;
+      strategistB.headGroup.rotation.x = 0.03 + Math.sin(t * 1.6 + 1.1) * 0.07;
+      strategistB.headGroup.rotation.y = 0.12 + Math.sin(t * 0.48 + 1.2) * 0.28;
+
+      // 3b. Room 3 — Standing Strategy Lead (presenting gestures toward board & seated team)
+      strategyLead.upperBody.position.y =
+        strategyLead.baseUpperY + Math.sin(t * 2.0 + 0.5) * 0.012;
+      strategyLead.upperBody.rotation.z = Math.sin(t * 0.9) * 0.03;
+      strategyLead.upperBody.rotation.y = Math.sin(t * 0.6) * 0.1;
+      strategyLead.rightArm.rotation.x = -0.58 - Math.sin(t * 1.5) * 0.22;
+      strategyLead.rightArm.rotation.z = -0.22 - Math.sin(t * 1.2) * 0.1;
+      strategyLead.rightForearm.rotation.x = -0.62 - Math.sin(t * 1.8) * 0.16;
+      strategyLead.leftArm.rotation.x = -0.24 - Math.sin(t * 1.3 + 1.8) * 0.12;
+      strategyLead.leftArm.rotation.z = 0.12;
+      strategyLead.leftForearm.rotation.x = -0.55 - Math.sin(t * 1.5 + 1.8) * 0.1;
+      strategyLead.headGroup.rotation.y = Math.sin(t * 0.65) * 0.22;
+      strategyLead.headGroup.rotation.x = Math.sin(t * 1.4) * 0.05;
 
       // Floor highlight state per room
       (["ads", "viral", "control"] as ActiveRoomId[]).forEach((rid) => {
@@ -1008,13 +1522,24 @@ export default function Studio3DScene({
       renderer.domElement.removeEventListener("pointermove", handlePointerMove);
       renderer.domElement.removeEventListener("pointerup", handlePointerUp);
 
+      const disposedGeos = new Set<THREE.BufferGeometry>();
+      const disposedMats = new Set<THREE.Material>();
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
-          obj.geometry?.dispose();
+          if (obj.geometry && !disposedGeos.has(obj.geometry)) {
+            disposedGeos.add(obj.geometry);
+            obj.geometry.dispose();
+          }
           if (Array.isArray(obj.material)) {
-            obj.material.forEach((m) => m.dispose());
-          } else {
-            obj.material?.dispose();
+            obj.material.forEach((m) => {
+              if (m && !disposedMats.has(m)) {
+                disposedMats.add(m);
+                m.dispose();
+              }
+            });
+          } else if (obj.material && !disposedMats.has(obj.material)) {
+            disposedMats.add(obj.material);
+            obj.material.dispose();
           }
         }
       });
