@@ -38,6 +38,56 @@ interface ToastState {
   message: string;
 }
 
+interface ActiveScanState {
+  room: ActiveRoomId;
+  label: string;
+  startedAt: number;
+  baselineCount: number;
+  baselineLatestKey: string;
+}
+
+function getRoomFingerprint(
+  data: StudioOverviewResponse | null,
+  room: ActiveRoomId
+): { count: number; latestKey: string } {
+  if (room === "ads") {
+    const first = data?.latestAds?.[0];
+    return {
+      count: data?.counts.ads ?? 0,
+      latestKey: `${first?.Ad_ID || ""}|${first?.Date || ""}`,
+    };
+  }
+  if (room === "viral") {
+    const first = data?.latestContent?.[0];
+    return {
+      count: data?.counts.content ?? 0,
+      latestKey: `${first?.Instagram_URL || ""}|${first?.Date || ""}`,
+    };
+  }
+  const first = data?.latestStrategies?.[0];
+  return {
+    count: data?.counts.strategy ?? 0,
+    latestKey: `${first?.Date || ""}|${first?.Query || ""}`,
+  };
+}
+
+function normalizeInstagramHandleInput(raw: string): {
+  valid: boolean;
+  handle?: string;
+} {
+  const trimmed = raw.trim();
+  if (!trimmed) return { valid: true, handle: undefined };
+  const cleaned = trimmed
+    .replace(/^https?:\/\/(www\.)?instagram\.com\//i, "")
+    .replace(/^@+/, "")
+    .replace(/[/?#].*$/, "")
+    .trim();
+  if (!cleaned || !/^[a-zA-Z0-9._]{1,30}$/.test(cleaned)) {
+    return { valid: false };
+  }
+  return { valid: true, handle: `@${cleaned}` };
+}
+
 const ROOM_META: Record<
   ActiveRoomId,
   { label: string; shortLabel: string; accent: string; dot: string }
@@ -95,6 +145,12 @@ export default function StudioDashboard({
 
   // Toast feedback
   const [toast, setToast] = useState<ToastState | null>(null);
+
+  // Live Scan & Auto-Polling state
+  const [activeScan, setActiveScan] = useState<ActiveScanState | null>(null);
+  const [justCompletedRoom, setJustCompletedRoom] =
+    useState<ActiveRoomId | null>(null);
+  const [scanElapsedSec, setScanElapsedSec] = useState<number>(0);
 
   // Room 1 — Ads Spy trigger form state
   const [adsLocation, setAdsLocation] = useState(initialBrand.defaultAdsCity);
@@ -256,6 +312,72 @@ export default function StudioDashboard({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [viewMode, activeRoom]);
 
+  // Smart Auto-Polling while a scan is active (every 10s, up to 120s max)
+  useEffect(() => {
+    if (!activeScan || !studioKey) return;
+
+    let cancelled = false;
+    let completionTimer: number | null = null;
+
+    const elapsedInterval = window.setInterval(() => {
+      const elapsed = Math.floor((Date.now() - activeScan.startedAt) / 1000);
+      setScanElapsedSec(elapsed);
+      if (elapsed >= 120) {
+        setActiveScan(null);
+        showToast(
+          "Scan still running in background — tap Refresh anytime.",
+          "info"
+        );
+      }
+    }, 1000);
+
+    const pollInterval = window.setInterval(async () => {
+      if (cancelled) return;
+      try {
+        const res = await fetch("/api/studio/overview", {
+          method: "GET",
+          headers: { "x-studio-key": studioKey },
+          cache: "no-store",
+        });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as StudioOverviewResponse;
+        if (!data.ok || cancelled) return;
+
+        setOverview(data);
+
+        const nextFp = getRoomFingerprint(data, activeScan.room);
+        const hasNewCount = nextFp.count > activeScan.baselineCount;
+        const hasNewLatest =
+          nextFp.latestKey !== "" &&
+          nextFp.latestKey !== "|" &&
+          nextFp.latestKey !== activeScan.baselineLatestKey;
+
+        if (hasNewCount || hasNewLatest) {
+          const completedRoom = activeScan.room;
+          setActiveScan(null);
+          setJustCompletedRoom(completedRoom);
+          showToast("New results synced!", "success");
+          completionTimer = window.setTimeout(() => {
+            setJustCompletedRoom((curr) =>
+              curr === completedRoom ? null : curr
+            );
+          }, 2600);
+        }
+      } catch {
+        // Ignore transient poll errors; next tick retries
+      }
+    }, 10000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(elapsedInterval);
+      window.clearInterval(pollInterval);
+      if (completionTimer !== null) {
+        window.clearTimeout(completionTimer);
+      }
+    };
+  }, [activeScan, studioKey, showToast]);
+
   const handleUnlock = useCallback(
     (key: string, data: StudioOverviewResponse) => {
       setStudioKey(key);
@@ -323,6 +445,16 @@ export default function StudioDashboard({
         showToast(data.error || "Could not launch Ads Spy scan.", "error");
         return;
       }
+      const fp = getRoomFingerprint(overview, "ads");
+      setScanElapsedSec(0);
+      setJustCompletedRoom(null);
+      setActiveScan({
+        room: "ads",
+        label: "Ads War Room",
+        startedAt: Date.now(),
+        baselineCount: fp.count,
+        baselineLatestKey: fp.latestKey,
+      });
       showToast(
         "Scan started! Results arrive in Telegram & sync here in ~60s",
         "success"
@@ -337,6 +469,17 @@ export default function StudioDashboard({
   async function handleLaunchViralScan(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!studioKey) return;
+
+    const handleCheck = normalizeInstagramHandleInput(viralHandle);
+    if (!handleCheck.valid) {
+      showToast(
+        "Enter a valid Instagram @handle (letters, numbers, dots, or underscores).",
+        "error"
+      );
+      return;
+    }
+
+    const cleanKeyword = viralKeyword.trim();
     setViralSubmitting(true);
     try {
       const res = await fetch("/api/studio/trigger", {
@@ -347,8 +490,8 @@ export default function StudioDashboard({
         },
         body: JSON.stringify({
           mode: viralMode,
-          keyword: viralKeyword.trim() || undefined,
-          targetProfile: viralHandle.trim() || undefined,
+          keyword: cleanKeyword || undefined,
+          targetProfile: handleCheck.handle,
         }),
       });
       const data = (await res.json()) as { ok: boolean; error?: string };
@@ -356,6 +499,16 @@ export default function StudioDashboard({
         showToast(data.error || "Could not launch viral scan.", "error");
         return;
       }
+      const fp = getRoomFingerprint(overview, "viral");
+      setScanElapsedSec(0);
+      setJustCompletedRoom(null);
+      setActiveScan({
+        room: "viral",
+        label: "Viral Studio",
+        startedAt: Date.now(),
+        baselineCount: fp.count,
+        baselineLatestKey: fp.latestKey,
+      });
       showToast(
         "Scan started! Results arrive in Telegram & sync here in ~60s",
         "success"
@@ -1310,12 +1463,62 @@ export default function StudioDashboard({
         </div>
       </header>
 
+      {/* ─── Floating Live Scan Status Pill ────────────────────── */}
+      {activeScan ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed left-1/2 top-[106px] sm:top-[112px] z-30 flex w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2 rounded-full border border-emerald-400/35 bg-[#0e141d]/92 pl-3.5 pr-2 py-1.5 text-xs text-stone-100 shadow-[0_12px_40px_rgba(0,0,0,0.65)] backdrop-blur-xl"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className={`h-2 w-2 shrink-0 animate-pulse rounded-full ${
+                activeScan.room === "ads"
+                  ? "bg-amber-400 shadow-[0_0_8px_#f59e0b]"
+                  : "bg-emerald-400 shadow-[0_0_8px_#10b981]"
+              }`}
+            />
+            <span className="truncate font-medium">
+              AI Robot scanning {activeScan.label}…
+            </span>
+            <span className="shrink-0 tabular-nums text-[11px] text-stone-400">
+              {scanElapsedSec}s
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {!webglUnavailable && (viewMode === "2d" || activeRoom !== "overview") ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode("3d");
+                  setActiveRoom("overview");
+                }}
+                className="min-h-[30px] rounded-full border border-amber-300/40 bg-amber-300/15 px-2.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-300/25 transition-colors"
+              >
+                Watch 3D
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setActiveScan(null)}
+              aria-label="Dismiss live scan status"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-stone-400 hover:bg-stone-800 hover:text-stone-100 transition-colors"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {/* ─── Toast Notification ────────────────────────────────── */}
       {toast ? (
         <div
           role="status"
           aria-live="polite"
-          className={`fixed left-1/2 top-28 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-2xl border px-4 py-3 text-xs sm:text-sm font-medium shadow-2xl backdrop-blur-xl ${
+          className={`fixed left-1/2 ${
+            activeScan ? "top-[160px] sm:top-[166px]" : "top-28"
+          } z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-2xl border px-4 py-3 text-xs sm:text-sm font-medium shadow-2xl backdrop-blur-xl ${
             toast.tone === "success"
               ? "border-emerald-400/40 bg-emerald-950/90 text-emerald-100"
               : toast.tone === "error"
@@ -1334,6 +1537,8 @@ export default function StudioDashboard({
             activeRoom={activeRoom}
             onSelectRoom={(room) => handleSelectRoom(room)}
             counts={counts}
+            scanningRoom={activeScan?.room ?? null}
+            justCompletedRoom={justCompletedRoom}
             onWebGLUnavailable={handleWebGLUnavailable}
           />
 

@@ -9,6 +9,8 @@ interface Studio3DSceneProps {
   activeRoom: RoomId;
   onSelectRoom: (room: ActiveRoomId) => void;
   counts: StudioCounts;
+  scanningRoom?: ActiveRoomId | null;
+  justCompletedRoom?: ActiveRoomId | null;
   onWebGLUnavailable?: () => void;
 }
 
@@ -53,6 +55,8 @@ export default function Studio3DScene({
   activeRoom,
   onSelectRoom,
   counts,
+  scanningRoom = null,
+  justCompletedRoom = null,
   onWebGLUnavailable,
 }: Studio3DSceneProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -64,6 +68,9 @@ export default function Studio3DScene({
 
   // Mutable refs so the Three.js loop reads latest React state without re-creating the scene
   const activeRoomRef = useRef<RoomId>(activeRoom);
+  const scanningRoomRef = useRef<ActiveRoomId | null>(scanningRoom);
+  const justCompletedRoomRef = useRef<ActiveRoomId | null>(justCompletedRoom);
+  const completedStartedAtRef = useRef<number>(0);
   const onSelectRoomRef = useRef(onSelectRoom);
   const onWebGLUnavailableRef = useRef(onWebGLUnavailable);
   const tweenTargetPosRef = useRef<THREE.Vector3 | null>(null);
@@ -81,6 +88,17 @@ export default function Studio3DScene({
   useEffect(() => {
     onWebGLUnavailableRef.current = onWebGLUnavailable;
   }, [onWebGLUnavailable]);
+
+  useEffect(() => {
+    scanningRoomRef.current = scanningRoom;
+  }, [scanningRoom]);
+
+  useEffect(() => {
+    justCompletedRoomRef.current = justCompletedRoom;
+    if (justCompletedRoom) {
+      completedStartedAtRef.current = performance.now();
+    }
+  }, [justCompletedRoom]);
 
   // Trigger smooth camera tween whenever activeRoom changes
   useEffect(() => {
@@ -267,6 +285,13 @@ export default function Studio3DScene({
       color: "#0b1017",
       roughness: 0.12,
       metalness: 0.75,
+    });
+    const matBotHalo = new THREE.MeshStandardMaterial({
+      color: "#d4af73",
+      emissive: "#d4af73",
+      emissiveIntensity: 0.35,
+      roughness: 0.28,
+      metalness: 0.78,
     });
     const matBotEyeCyan = new THREE.MeshStandardMaterial({
       color: "#67f7e0",
@@ -1432,10 +1457,10 @@ export default function Studio3DScene({
     botLowerCap.scale.set(1.05, 0.88, 1.08);
     botChassisGroup.add(botLowerCap);
 
-    // Brushed-gold halo ring around chassis
+    // Dedicated brushed-gold halo ring around chassis (shifts color during live scan)
     const botHalo = new THREE.Mesh(
       new THREE.TorusGeometry(0.255, 0.017, 8, 24),
-      matGold
+      matBotHalo
     );
     botHalo.rotation.x = Math.PI / 2;
     botChassisGroup.add(botHalo);
@@ -1490,15 +1515,31 @@ export default function Studio3DScene({
     botScanRing.position.y = -0.45;
     inspectorBotRoot.add(botScanRing);
 
-    // Pre-allocated vectors for zero-GC patrol animation
+    // Pre-allocated vectors & colors for zero-GC patrol + live scan animation
     const botPrevPos = new THREE.Vector3(-4.4, 2.15, 0.45);
     const botCurrPos = new THREE.Vector3(-4.4, 2.15, 0.45);
+    const botTargetPos = new THREE.Vector3(-4.4, 2.15, 0.45);
     const botPosAds = new THREE.Vector3(-4.4, 2.14, 0.42);
     const botPosViral = new THREE.Vector3(-0.15, 2.18, 0.08);
     const botPosControl = new THREE.Vector3(4.35, 2.16, 0.12);
     const botArcAdsViral = new THREE.Vector3(-2.2, 2.98, 0.3);
     const botArcViralControl = new THREE.Vector3(2.2, 2.98, 0.2);
     const botArcReturnMid = new THREE.Vector3(0, 3.08, 2.25);
+
+    const botColorDefaultEye = new THREE.Color("#10b981");
+    const botColorDefaultHalo = new THREE.Color("#d4af73");
+    const botColorScanAds = new THREE.Color("#f59e0b");
+    const botColorScanViral = new THREE.Color("#2dd4bf");
+    const botColorScanControl = new THREE.Color("#e5c589");
+    const botColorComplete = new THREE.Color("#34d399");
+    const getRoomHoverPos = (rid: ActiveRoomId) =>
+      rid === "ads" ? botPosAds : rid === "viral" ? botPosViral : botPosControl;
+    const getRoomScanColor = (rid: ActiveRoomId) =>
+      rid === "ads"
+        ? botColorScanAds
+        : rid === "viral"
+          ? botColorScanViral
+          : botColorScanControl;
 
     const smoothstep01 = (u: number) => u * u * (3 - 2 * u);
     const evalQuadBezier = (
@@ -1728,57 +1769,108 @@ export default function Studio3DScene({
       strategyLead.headGroup.rotation.y = Math.sin(t * 0.65) * 0.22;
       strategyLead.headGroup.rotation.x = Math.sin(t * 1.4) * 0.05;
 
-      // ─── Autonomous Flying AI Inspector Robot Patrol ─────────
-      // 19.2s cycle: Hover Ads (0-3) -> Glide (3-5.8) -> Hover Viral (5.8-8.8) ->
-      // Glide (8.8-11.6) -> Hover Control (11.6-14.6) -> Return Arc (14.6-19.2)
-      const cycle = t % 19.2;
+      // ─── Autonomous Flying AI Inspector Robot (Live Scan + Patrol) ─
+      const activeScanRoom = scanningRoomRef.current;
+      const completedRoom = justCompletedRoomRef.current;
       let isInspecting = false;
+      let isActiveScanning = false;
+      let isCelebrating = false;
       let inspectLocalT = 0;
       let targetYaw = 0;
+      let extraBobY = 0;
 
-      if (cycle < 3.0) {
-        isInspecting = true;
-        inspectLocalT = cycle;
-        botCurrPos.copy(botPosAds);
-        // Sweep visor from Ads Analyst (+Z) toward 3 analytics screens (-Z)
-        targetYaw = Math.sin((cycle / 3.0) * Math.PI) * 2.6 - 0.35;
-      } else if (cycle < 5.8) {
-        const u = smoothstep01((cycle - 3.0) / 2.8);
-        evalQuadBezier(botCurrPos, botPosAds, botArcAdsViral, botPosViral, u);
-      } else if (cycle < 8.8) {
-        isInspecting = true;
-        inspectLocalT = cycle - 5.8;
-        botCurrPos.copy(botPosViral);
-        // Sweep visor between Content Creator (-Z) and Video Editor (+X)
-        targetYaw = 2.65 - Math.sin((inspectLocalT / 3.0) * Math.PI) * 1.4;
-      } else if (cycle < 11.6) {
-        const u = smoothstep01((cycle - 8.8) / 2.8);
-        evalQuadBezier(
-          botCurrPos,
-          botPosViral,
-          botArcViralControl,
-          botPosControl,
-          u
+      if (activeScanRoom) {
+        // Override patrol: glide smoothly & safely above partitions straight to target room
+        const dest = getRoomHoverPos(activeScanRoom);
+        const dx = dest.x - botCurrPos.x;
+        const dz = dest.z - botCurrPos.z;
+        const horizDist = Math.hypot(dx, dz);
+
+        if (horizDist > 0.22) {
+          // Elevate smoothly above 2.55m glass partitions while crossing between rooms
+          const needsClearance = Math.abs(dx) > 1.0;
+          const desiredY = needsClearance ? 3.02 : dest.y;
+          botTargetPos.set(dest.x, desiredY, dest.z);
+          botCurrPos.lerp(botTargetPos, 0.065);
+        } else {
+          // Actively scanning inside target room with subtle orbit sweep
+          isActiveScanning = true;
+          isInspecting = true;
+          inspectLocalT = t;
+          botTargetPos.set(
+            dest.x + Math.sin(t * 1.1) * 0.28,
+            dest.y,
+            dest.z + Math.cos(t * 0.9) * 0.2
+          );
+          botCurrPos.lerp(botTargetPos, 0.08);
+          targetYaw = Math.sin(t * 1.25) * 1.85;
+        }
+      } else if (completedRoom) {
+        // Happy upward hover-bob + bright emerald completion pulse (~2.5s)
+        isCelebrating = true;
+        const dest = getRoomHoverPos(completedRoom);
+        botCurrPos.lerp(dest, 0.1);
+        const elapsedDone = Math.max(
+          0,
+          (performance.now() - completedStartedAtRef.current) / 1000
         );
-      } else if (cycle < 14.6) {
-        isInspecting = true;
-        inspectLocalT = cycle - 11.6;
-        botCurrPos.copy(botPosControl);
-        // Sweep visor across Strategy Lead, board, and seated strategists
-        targetYaw = -0.3 + Math.sin((inspectLocalT / 3.0) * Math.PI) * 2.4;
+        const bounce = Math.sin(Math.min(elapsedDone * 4.5, Math.PI * 2)) * 0.22;
+        extraBobY = Math.max(0, bounce) + Math.exp(-elapsedDone * 1.2) * 0.14;
+        targetYaw = botChassisGroup.rotation.y + 0.12;
       } else {
-        const u = smoothstep01((cycle - 14.6) / 4.6);
-        evalQuadBezier(
-          botCurrPos,
-          botPosControl,
-          botArcReturnMid,
-          botPosAds,
-          u
-        );
+        // Normal 19.2s patrol loop across all 3 rooms
+        const cycle = t % 19.2;
+        if (cycle < 3.0) {
+          isInspecting = true;
+          inspectLocalT = cycle;
+          botTargetPos.copy(botPosAds);
+          targetYaw = Math.sin((cycle / 3.0) * Math.PI) * 2.6 - 0.35;
+        } else if (cycle < 5.8) {
+          const u = smoothstep01((cycle - 3.0) / 2.8);
+          evalQuadBezier(botTargetPos, botPosAds, botArcAdsViral, botPosViral, u);
+        } else if (cycle < 8.8) {
+          isInspecting = true;
+          inspectLocalT = cycle - 5.8;
+          botTargetPos.copy(botPosViral);
+          targetYaw = 2.65 - Math.sin((inspectLocalT / 3.0) * Math.PI) * 1.4;
+        } else if (cycle < 11.6) {
+          const u = smoothstep01((cycle - 8.8) / 2.8);
+          evalQuadBezier(
+            botTargetPos,
+            botPosViral,
+            botArcViralControl,
+            botPosControl,
+            u
+          );
+        } else if (cycle < 14.6) {
+          isInspecting = true;
+          inspectLocalT = cycle - 11.6;
+          botTargetPos.copy(botPosControl);
+          targetYaw = -0.3 + Math.sin((inspectLocalT / 3.0) * Math.PI) * 2.4;
+        } else {
+          const u = smoothstep01((cycle - 14.6) / 4.6);
+          evalQuadBezier(
+            botTargetPos,
+            botPosControl,
+            botArcReturnMid,
+            botPosAds,
+            u
+          );
+        }
+        // Smooth blend from any prior scan/celebration position back onto patrol curve
+        const jumpDist = botCurrPos.distanceTo(botTargetPos);
+        if (jumpDist > 0.35) {
+          const needsClearance = Math.abs(botTargetPos.x - botCurrPos.x) > 1.0;
+          if (needsClearance) botTargetPos.y = Math.max(botTargetPos.y, 2.98);
+          botCurrPos.lerp(botTargetPos, 0.06);
+        } else {
+          botCurrPos.lerp(botTargetPos, 0.18);
+        }
       }
 
       // Gentle hover sine-wave bob
-      const hoverBob = Math.sin(t * 3.1) * (isInspecting ? 0.065 : 0.03);
+      const hoverBob =
+        Math.sin(t * 3.1) * (isInspecting ? 0.065 : 0.03) + extraBobY;
       inspectorBotRoot.position.set(
         botCurrPos.x,
         botCurrPos.y + hoverBob,
@@ -1791,32 +1883,72 @@ export default function Studio3DScene({
       const horizSpeed = Math.hypot(velX, velZ);
       botPrevPos.copy(botCurrPos);
 
-      if (!isInspecting && horizSpeed > 0.002) {
+      if (!isInspecting && !isCelebrating && horizSpeed > 0.002) {
         targetYaw = Math.atan2(velX, velZ);
       }
 
       botChassisGroup.rotation.y = lerpAngle(
         botChassisGroup.rotation.y,
         targetYaw,
-        0.09
+        isCelebrating ? 0.16 : 0.09
       );
 
-      const targetPitch = isInspecting
-        ? 0.14
-        : Math.min(horizSpeed * 4.5, 0.28);
+      const targetPitch = isCelebrating
+        ? -0.14
+        : isInspecting
+          ? 0.16
+          : Math.min(horizSpeed * 4.8, 0.3);
       const targetRoll = isInspecting
-        ? Math.sin(t * 2.2) * 0.04
-        : Math.max(-0.22, Math.min(0.22, -velX * 2.4));
+        ? Math.sin(t * 2.2) * 0.045
+        : Math.max(-0.24, Math.min(0.24, -velX * 2.6));
       botChassisGroup.rotation.x +=
         (targetPitch - botChassisGroup.rotation.x) * 0.1;
       botChassisGroup.rotation.z +=
         (targetRoll - botChassisGroup.rotation.z) * 0.1;
 
+      // Dynamic color accents (eyes, halo, scan cone & radar ring)
+      const desiredEyeColor = isCelebrating
+        ? botColorComplete
+        : activeScanRoom
+          ? getRoomScanColor(activeScanRoom)
+          : botColorDefaultEye;
+      const desiredHaloColor = isCelebrating
+        ? botColorComplete
+        : activeScanRoom
+          ? getRoomScanColor(activeScanRoom)
+          : botColorDefaultHalo;
+
+      matBotEyeCyan.emissive.lerp(desiredEyeColor, 0.12);
+      matBotEyeCyan.color.lerp(desiredEyeColor, 0.12);
+      matBotHalo.emissive.lerp(desiredHaloColor, 0.12);
+      matBotHalo.emissiveIntensity +=
+        ((activeScanRoom || isCelebrating ? 1.55 : 0.35) -
+          matBotHalo.emissiveIntensity) *
+        0.1;
+      matBotScanCone.color.lerp(desiredEyeColor, 0.14);
+      matBotScanRing.color.lerp(desiredEyeColor, 0.14);
+
       // Hover glow & inspection scan cone/ring pulse
-      const hoverPulse = 0.85 + 0.15 * Math.sin(t * 5.0);
+      const hoverPulse = 0.85 + 0.15 * Math.sin(t * (activeScanRoom ? 7.5 : 5.0));
       botHoverRing.scale.set(hoverPulse, hoverPulse, 1);
 
-      if (isInspecting) {
+      if (isActiveScanning) {
+        const scanWave = (t * 1.15) % 1;
+        matBotScanCone.opacity = 0.18 + Math.sin(t * 3.5) * 0.04;
+        matBotScanRing.opacity = (1 - scanWave) * 0.82;
+        botScanRing.position.y = -0.24 - scanWave * 1.05;
+        const rScale = 0.65 + scanWave * 1.45;
+        botScanRing.scale.set(rScale, rScale, 1);
+      } else if (isCelebrating) {
+        matBotScanCone.opacity *= 0.72;
+        const doneElapsed =
+          (performance.now() - completedStartedAtRef.current) / 1000;
+        const ringWave = (doneElapsed * 0.9) % 1;
+        matBotScanRing.opacity = (1 - ringWave) * 0.9;
+        botScanRing.position.y = -0.28;
+        const rScale = 0.8 + ringWave * 2.2;
+        botScanRing.scale.set(rScale, rScale, 1);
+      } else if (isInspecting) {
         const scanWave = (inspectLocalT * 0.9) % 1;
         const fade = Math.sin((inspectLocalT / 3.0) * Math.PI);
         matBotScanCone.opacity = 0.14 * fade;
